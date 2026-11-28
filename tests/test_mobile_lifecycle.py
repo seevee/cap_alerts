@@ -127,6 +127,10 @@ async def _setup_entry(hass) -> MockConfigEntry:
 async def test_camper_trip_lifecycle(hass, aioclient_mock, enable_custom_integrations):
     aioclient_mock.get(SI_FEED, json=SI_PAYLOAD)
     aioclient_mock.get(FR_FEED, json=FR_PAYLOAD)
+    # A later poll asks HEAD first (#446). Refused here, so every poll in this
+    # test downloads, as it did before the gate.
+    aioclient_mock.head(SI_FEED, status=405)
+    aioclient_mock.head(FR_FEED, status=405)
 
     hass.states.async_set(TRACKER, "not_home", LJUBLJANA)
     hass.states.async_set(COUNTRY, "Slovenia")
@@ -187,6 +191,7 @@ async def test_tracker_loss_goes_unavailable_and_recovers(
     hass, aioclient_mock, enable_custom_integrations
 ):
     aioclient_mock.get(SI_FEED, json=SI_PAYLOAD)
+    aioclient_mock.head(SI_FEED, status=405)  # every poll downloads (#446)
 
     hass.states.async_set(TRACKER, "not_home", LJUBLJANA)
     hass.states.async_set(COUNTRY, "Slovenia")

@@ -39,15 +39,29 @@ otherwise. Harvesting reads one ``<info>`` block per warning, chosen by
 language, because a feed whose areas carry no region-selectable scheme falls
 back to ``areaDesc`` — there the code *is* the label, so reading every block
 would offer each region once per published language.
+
+The host sends no ``ETag`` or ``Last-Modified`` and ignores
+``Accept-Encoding``, so a conditional GET has nothing to work with and a poll
+used to download the whole country feed, changed or not (#446). What it does
+send is an honest ``Content-Length`` on ``HEAD``, and the body is byte-stable
+between changes. So a poll asks ``HEAD`` first and downloads only when the
+length differs from the body it kept, with a full download every
+``METEOALARM_FULL_REFRESH`` regardless (``_SharedFeeds``). The body is kept per
+country and shared by every entry on the session, and it is parsed again each
+poll: what a warning becomes depends on the clock and on the entry.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
 import logging
 import re
+import time
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -60,6 +74,8 @@ from ..const import (
     CONF_LANGUAGE,
     CONF_REGIONS,
     METEOALARM_COUNTRY_SLUGS,
+    METEOALARM_FULL_REFRESH,
+    METEOALARM_HEAD_TIMEOUT,
 )
 from ..conventions import RegionEntry, SourceConventions, StageContext, row_for
 from ..model import CAPAlert, geocodes_from
@@ -602,6 +618,158 @@ def _headers(user_agent: str | None) -> dict[str, str] | None:
     return {"User-Agent": user_agent} if user_agent else None
 
 
+@dataclass(slots=True)
+class _KeptFeed:
+    """The last country feed that downloaded whole, and when."""
+
+    body: bytes
+    read_at: float  # monotonic: when the body was downloaded
+    asked_at: float  # monotonic: when an entry last asked for this country
+
+
+@dataclass
+class _SharedFeeds:
+    """What the MeteoAlarm entries on one HTTP session share about the feeds.
+
+    A country feed is one document, the same for every entry on that country,
+    and most polls find it unchanged: over 24 h at a 10-minute cadence
+    (2026-11-11, all 38 countries, 5,361 consecutive pairs) 160 pairs differed
+    and every one of them differed in length. None changed and kept its length,
+    which is what lets ``Content-Length`` stand in for the validator the host
+    does not send. The full download every ``METEOALARM_FULL_REFRESH`` is for
+    the case that sample did not contain.
+
+    The raw body is kept, not the parsed document: Germany's is about 10 MB on
+    the wire and several times that as Python objects. One body per country
+    in use, dropped once no entry has asked for that country for a refresh
+    period.
+    """
+
+    kept: dict[str, _KeptFeed] = field(default_factory=dict)
+    # The read of a country that is running now. An entry that asks while it
+    # runs waits for its body; one that asks afterwards makes its own HEAD.
+    inflight: dict[str, asyncio.Future[bytes]] = field(default_factory=dict)
+
+
+# Keyed by session, weakly, as ECCC's shared indexes are: Home Assistant hands
+# every entry the same session, so this is one state per instance with nothing
+# to wire through the provider protocol and nothing to clean up at unload.
+_FEEDS_BY_SESSION: weakref.WeakKeyDictionary[aiohttp.ClientSession, _SharedFeeds] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _shared_feeds(session: aiohttp.ClientSession) -> _SharedFeeds:
+    """The feed state every MeteoAlarm provider using ``session`` shares."""
+    return _FEEDS_BY_SESSION.setdefault(session, _SharedFeeds())
+
+
+def _forget_feed(session: aiohttp.ClientSession, slug: str) -> None:
+    """Drop the kept body for ``slug``: it did not read as a feed.
+
+    Without this a truncated or malformed ``200`` would be replayed on every
+    poll until its length changed.
+    """
+    _shared_feeds(session).kept.pop(slug, None)
+
+
+async def _length_unchanged(
+    session: aiohttp.ClientSession, url: str, size: int, user_agent: str | None
+) -> bool:
+    """Whether ``HEAD`` reports the feed at ``url`` as still ``size`` bytes.
+
+    Anything short of a ``200`` with that exact ``Content-Length`` is "no":
+    a failed or slow ``HEAD``, a missing or unreadable length, a host that
+    stops answering ``HEAD`` at all. The caller then downloads, as it did
+    before there was a gate, so the gate can only ever save a download.
+    """
+    try:
+        async with session.head(
+            url,
+            headers=_headers(user_agent),
+            allow_redirects=False,
+            timeout=aiohttp.ClientTimeout(total=METEOALARM_HEAD_TIMEOUT),
+        ) as resp:
+            if resp.status != 200:
+                return False
+            announced = resp.headers.get("Content-Length", "")
+    except (aiohttp.ClientError, TimeoutError):
+        return False
+    return announced.isdecimal() and int(announced) == size
+
+
+async def _read_feed(
+    session: aiohttp.ClientSession,
+    feeds: _SharedFeeds,
+    slug: str,
+    user_agent: str | None,
+) -> bytes:
+    """The country feed's body: the kept one if ``HEAD`` vouches for it, else a download."""
+    url = METEOALARM_FEED_URL.format(country=slug)
+    now = time.monotonic()
+    for other in [
+        key
+        for key, feed in feeds.kept.items()
+        if key != slug and now - feed.asked_at > METEOALARM_FULL_REFRESH
+    ]:
+        del feeds.kept[other]
+
+    kept = feeds.kept.get(slug)
+    if kept is not None:
+        kept.asked_at = now
+        if now - kept.read_at < METEOALARM_FULL_REFRESH and await _length_unchanged(
+            session, url, len(kept.body), user_agent
+        ):
+            _LOGGER.debug(
+                "MeteoAlarm %s: unchanged, %d bytes kept", slug, len(kept.body)
+            )
+            return kept.body
+
+    async with session.get(url, headers=_headers(user_agent)) as resp:
+        if resp.status != 200:
+            raise ProviderError(f"MeteoAlarm {slug}: HTTP {resp.status}")
+        body = await resp.read()
+    feeds.kept[slug] = _KeptFeed(body, now, now)
+    return body
+
+
+async def _feed_body(
+    session: aiohttp.ClientSession, slug: str, user_agent: str | None
+) -> bytes:
+    """One read of a country feed, shared with any entry asking meanwhile.
+
+    The same arrangement as ECCC's shared index (#420): the first caller
+    reads, a caller that arrives while it runs gets the same body or the same
+    error and makes no request. The wait is shielded, so a waiter's
+    cancellation leaves the read alone; the read runs in its first caller, so
+    if that entry is cancelled the waiters fail this cycle and retry.
+    """
+    feeds = _shared_feeds(session)
+    running = feeds.inflight.get(slug)
+    if running is not None:
+        return await asyncio.shield(running)
+
+    fut: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
+    feeds.inflight[slug] = fut
+    try:
+        body = await _read_feed(session, feeds, slug, user_agent)
+    except BaseException as err:
+        fut.set_exception(
+            err
+            if isinstance(err, Exception)
+            else ProviderError(f"MeteoAlarm {slug}: shared fetch was cancelled")
+        )
+        # Waiters re-raise it; retrieved here so a read nobody waited on does
+        # not log "exception was never retrieved".
+        fut.exception()
+        raise
+    else:
+        fut.set_result(body)
+        return body
+    finally:
+        feeds.inflight.pop(slug, None)
+
+
 async def fetch_regions_for_country(
     session: aiohttp.ClientSession,
     country_iso: str,
@@ -754,17 +922,16 @@ class MeteoAlarmProvider:
         if slug is None:
             raise ProviderError(f"MeteoAlarm: unsupported country {country}")
 
-        url = METEOALARM_FEED_URL.format(country=slug)
-        async with session.get(url, headers=_headers(user_agent)) as resp:
-            if resp.status != 200:
-                raise ProviderError(f"MeteoAlarm {country}: HTTP {resp.status}")
-            try:
-                payload = await resp.json(content_type=None)
-            except (aiohttp.ContentTypeError, ValueError) as err:
-                raise ProviderError(f"MeteoAlarm: invalid JSON: {err}") from err
+        body = await _feed_body(session, slug, user_agent)
+        try:
+            payload = json.loads(body)
+        except ValueError as err:  # also a body that is not UTF-8, -16 or -32
+            _forget_feed(session, slug)
+            raise ProviderError(f"MeteoAlarm: invalid JSON: {err}") from err
 
         warnings = payload.get("warnings") if isinstance(payload, dict) else None
         if not isinstance(warnings, list):
+            _forget_feed(session, slug)
             raise ProviderError("MeteoAlarm: feed missing 'warnings' array")
 
         preferred_prefix = _lang_prefix(options.get(CONF_LANGUAGE, "")) or "en"
