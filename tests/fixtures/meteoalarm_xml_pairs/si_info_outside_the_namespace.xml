@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.705.2.SI.20261129083041.flood_16_20261129060001</identifier>
+  <sender>hidroprognoza.arso@gov.si</sender>
+  <sent>2026-11-29T08:30:41+01:00</sent>
+  <status>Actual</status>
+  <msgType>Alert</msgType>
+  <scope>Public</scope>
+  <code>MCP:v2.0</code>
+  <info xmlns="">
+    <language>sl</language>
+    <category>Met</category>
+    <event>Zmerna poplava</event>
+    <responseType>Monitor</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Moderate</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T08:30:41+01:00</effective>
+    <onset>2026-11-29T06:00:01+01:00</onset>
+    <expires>2026-11-29T15:00:00+01:00</expires>
+    <senderName>Agencija Republike Slovenije za okolje (ARSO vode)</senderName>
+    <headline>Zmerna poplava (Stopnja 2/4) - Slovenija / Kraška Ljubljanica</headline>
+    <description/>
+    <instruction/>
+    <web>http://www.arso.gov.si/vode/napovedi/</web>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>2; yellow; Moderate</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>12; flooding</value>
+    </parameter>
+    <area>
+      <areaDesc>Kraška Ljubljanica</areaDesc>
+      <polygon>45.866,14.562 45.887,14.514 45.886,14.501 45.872,14.474 45.873,14.458 45.859,14.431 45.873,14.409 45.857,14.4 45.873,14.379 45.87,14.36 45.889,14.344 45.894,14.318 45.887,14.301 45.905,14.294 45.932,14.259 45.939,14.255 45.958,14.206 45.966,14.223 45.984,14.213 45.996,14.236 46.008,14.213 46.005,14.19 45.987,14.208 45.977,14.151 45.971,14.144 45.979,14.112 45.961,14.12 45.949,14.113 45.933,14.085 45.902,14.094 45.89,14.091 45.866,14.1 45.86,14.154 45.842,14.187 45.829,14.187 45.807,14.145 45.795,14.13 45.807,14.108 45.806,14.096 45.79,14.083 45.792,14.068 45.749,14.057 45.731,14.093 45.748,14.104 45.749,14.119 45.737,14.141 45.727,14.137 45.698,14.15 45.673,14.186 45.649,14.207 45.625,14.221 45.62,14.241 45.635,14.272 45.635,14.301 45.61,14.322 45.595,14.342 45.603,14.385 45.585,14.463 45.567,14.499 45.607,14.514 45.615,14.535 45.652,14.566 45.673,14.57 45.678,14.558 45.714,14.546 45.729,14.536 45.743,14.538 45.737,14.563 45.757,14.565 45.798,14.548 45.808,14.563 45.82,14.546 45.848,14.528 45.872,14.545 45.866,14.562</polygon>
+    </area>
+  </info>
+  <info>
+    <language>en-GB</language>
+    <category>Met</category>
+    <event>Moderate flood</event>
+    <responseType>Monitor</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Moderate</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T08:30:41+01:00</effective>
+    <onset>2026-11-29T06:00:01+01:00</onset>
+    <expires>2026-11-29T15:00:00+01:00</expires>
+    <senderName>Agencija Republike Slovenije za okolje (ARSO vode)</senderName>
+    <headline>Moderate flood (Stopnja 2/4) - Slovenia / Kraška Ljubljanica</headline>
+    <description/>
+    <instruction/>
+    <web>http://www.arso.gov.si/vode/napovedi/</web>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>2; yellow; Moderate</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>12; flooding</value>
+    </parameter>
+    <area>
+      <areaDesc>Kraška Ljubljanica</areaDesc>
+      <polygon>45.866,14.562 45.887,14.514 45.886,14.501 45.872,14.474 45.873,14.458 45.859,14.431 45.873,14.409 45.857,14.4 45.873,14.379 45.87,14.36 45.889,14.344 45.894,14.318 45.887,14.301 45.905,14.294 45.932,14.259 45.939,14.255 45.958,14.206 45.966,14.223 45.984,14.213 45.996,14.236 46.008,14.213 46.005,14.19 45.987,14.208 45.977,14.151 45.971,14.144 45.979,14.112 45.961,14.12 45.949,14.113 45.933,14.085 45.902,14.094 45.89,14.091 45.866,14.1 45.86,14.154 45.842,14.187 45.829,14.187 45.807,14.145 45.795,14.13 45.807,14.108 45.806,14.096 45.79,14.083 45.792,14.068 45.749,14.057 45.731,14.093 45.748,14.104 45.749,14.119 45.737,14.141 45.727,14.137 45.698,14.15 45.673,14.186 45.649,14.207 45.625,14.221 45.62,14.241 45.635,14.272 45.635,14.301 45.61,14.322 45.595,14.342 45.603,14.385 45.585,14.463 45.567,14.499 45.607,14.514 45.615,14.535 45.652,14.566 45.673,14.57 45.678,14.558 45.714,14.546 45.729,14.536 45.743,14.538 45.737,14.563 45.757,14.565 45.798,14.548 45.808,14.563 45.82,14.546 45.848,14.528 45.872,14.545 45.866,14.562</polygon>
+    </area>
+  </info>
+</alert>

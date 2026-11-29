@@ -112,6 +112,7 @@ custom_components/cap_alerts/
     eccc_ingest.py        # NAADIngest (PushIngest): the live document set, admission, heartbeat rebuilds, reconnect/resync backfill, repository recovery (#164)
     naad_stream.py        # NAAD TLS streaming transport: frame reassembly, heartbeats, watchdog, reconnect/backoff — no alert semantics
     meteoalarm.py         # MeteoAlarm (EUMETNET) per-country CAP JSON; the host sends no validators, so a poll asks HEAD and downloads only when Content-Length differs from the body it kept, with a full download every 3 h; one read per country shared by the entries on a session (#446)
+    meteoalarm_xml.py     # a MeteoAlarm CAP XML document turned into the country feed's own `{alert, uuid}` shape, so the one reader serves a real-time path too (#56): CAP-namespace elements only, empty elements omitted, CRLF to LF, `incidents` dropped; stdlib + defusedxml, no HA imports. Nothing calls it yet
     wmo.py                # WMO: the authority's own feed (registry record) first, the retired SWIC mirror merged in where it still answers (#333: backs off after 3 x 404), unioned by CAP identifier, RSS or Atom index → CAP XML; per-language <info> selection; Buddhist-Era year fix; a heavy authority index is re-read every 30 min with its last link list standing in (#309)
     gdacs.py              # GDACS: two global RSS indexes unioned → CAPAlert (no CAP body exists); per-episode GeoJSON geometry, RSS-stage filters, eventid-based identity
     bbk.py                # BBK / NINA (Germany): district dashboard or five channel indexes → CAP-over-JSON documents + per-warning GeoJSON; MoWaS/KATWARN/BIWAPP/LHP + DWD relay; a failed channel index is stood in for by its last good read for 90 min (#453)
@@ -251,6 +252,17 @@ checks that local resolution plus local matching returns the same alerts as
 `alerts/active?point=`, on points it picks from the day's live alerts; re-run
 it on days with real weather. `scan` shows where polygon warnings are in
 effect, and `run --storm` aims the check at those areas.
+
+`scripts/meteoalarm_xml_pairs.py` (read-only, run with the project's
+virtualenv) captures MeteoAlarm warnings both ways, the feed's JSON entry and
+the per-warning CAP XML, a few per country feed chosen for variety. It is the
+measurement behind `providers/meteoalarm_xml.py` (#56): its first run, on
+2026-11-29, took 63 pairs from 35 feeds and found the four rules the
+transcoder applies. Eight of those pairs are the fixtures in
+`tests/fixtures/meteoalarm_xml_pairs/`. `tests/test_meteoalarm_xml.py` runs the
+same two checks over a fresh capture when `CAP_ALERTS_METEOALARM_PAIRS` names
+its directory; nothing sets it, so that test always skips in CI. Re-run both
+before changing a rule. A full capture downloads about 29 MB.
 
 `scripts/charset_probe.py` (stdlib only, read-only) decodes every feed and a
 sample of CAP bodies the way aiohttp's `resp.text()` does (header charset, else

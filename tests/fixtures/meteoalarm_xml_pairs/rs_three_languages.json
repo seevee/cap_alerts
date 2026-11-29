@@ -1,0 +1,143 @@
+{
+ "alert": {
+  "identifier": "2.49.0.0.688.0.20261129200022.855553",
+  "incidents": "Alert",
+  "info": [
+   {
+    "area": [
+     {
+      "areaDesc": "Kosovo i Metohija",
+      "geocode": [
+       {
+        "value": "RS007",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "audience": "Private",
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "prognoza@hidmet.gov.rs",
+    "description": "No special awareness required",
+    "effective": "2026-12-02T00:00:00+01:00",
+    "event": "Rain green",
+    "expires": "2026-12-02T23:59:59+01:00",
+    "headline": "Rain Kosovo i Metohija green",
+    "language": "en-GB",
+    "onset": "2026-12-02T00:00:00+01:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "10; rain",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "None"
+    ],
+    "senderName": "RHMS Serbia",
+    "severity": "Minor",
+    "urgency": "Future",
+    "web": "https://www.meteoalarm.rs/eng/meteo_alarm.php"
+   },
+   {
+    "area": [
+     {
+      "areaDesc": "Косово и Метохија",
+      "geocode": [
+       {
+        "value": "RS007",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "audience": "Private",
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "prognoza@hidmet.gov.rs",
+    "description": "Нема посебног упозорења",
+    "effective": "2026-12-02T00:00:00+01:00",
+    "event": "Киша Незнатан ниво",
+    "expires": "2026-12-02T23:59:59+01:00",
+    "headline": "Киша Косово и Метохија Незнатан ниво",
+    "language": "sr",
+    "onset": "2026-12-02T00:00:00+01:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "10; rain",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "None"
+    ],
+    "senderName": "РХМЗ Србија",
+    "severity": "Minor",
+    "urgency": "Future",
+    "web": "https://www.meteoalarm.rs/ciril/meteo_alarm.php"
+   },
+   {
+    "area": [
+     {
+      "areaDesc": "Kosovo i Metohija",
+      "geocode": [
+       {
+        "value": "RS007",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "audience": "Private",
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "prognoza@hidmet.gov.rs",
+    "description": "Nema posebnog upozorenja",
+    "effective": "2026-12-02T00:00:00+01:00",
+    "event": "Kiša Neznatan nivo",
+    "expires": "2026-12-02T23:59:59+01:00",
+    "headline": "Kiša Kosovo i Metohija Neznatan nivo",
+    "language": "sr-Latn",
+    "onset": "2026-12-02T00:00:00+01:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "10; rain",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "None"
+    ],
+    "senderName": "RHMZ Srbija",
+    "severity": "Minor",
+    "urgency": "Future",
+    "web": "https://www.meteoalarm.rs/latin/meteo_alarm.php"
+   }
+  ],
+  "msgType": "Alert",
+  "scope": "Public",
+  "sender": "prognoza@hidmet.gov.rs",
+  "sent": "2026-11-29T20:00:22+01:00",
+  "status": "Actual"
+ },
+ "uuid": "332abc08-073b-490d-817d-2f742d814232"
+}

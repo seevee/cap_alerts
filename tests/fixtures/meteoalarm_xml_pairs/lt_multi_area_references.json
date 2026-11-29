@@ -1,0 +1,145 @@
+{
+ "alert": {
+  "identifier": "2.49.0.0.440.0.LT.261126113616_04_000",
+  "incidents": "Update",
+  "info": [
+   {
+    "area": [
+     {
+      "areaDesc": "Panevėžio apskritis",
+      "geocode": [
+       {
+        "value": "LT005",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Telšių apskritis",
+      "geocode": [
+       {
+        "value": "LT008",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Utenos apskritis",
+      "geocode": [
+       {
+        "value": "LT009",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Šiaulių apskritis",
+      "geocode": [
+       {
+        "value": "LT006",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Unlikely",
+    "effective": "2026-11-26T11:36:16+02:00",
+    "event": "Rūkas",
+    "expires": "2026-11-26T11:36:15+02:00",
+    "language": "lt-LT",
+    "onset": "2026-11-26T11:36:15+02:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "4; Fog",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "Lietuvos hidrometeologijos tarnyba prie Aplinkos ministerijos",
+    "severity": "Minor",
+    "urgency": "Past"
+   },
+   {
+    "area": [
+     {
+      "areaDesc": "Panevėžys county",
+      "geocode": [
+       {
+        "value": "LT005",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Telšiai county",
+      "geocode": [
+       {
+        "value": "LT008",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Utena county",
+      "geocode": [
+       {
+        "value": "LT009",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     },
+     {
+      "areaDesc": "Šiauliai county",
+      "geocode": [
+       {
+        "value": "LT006",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Unlikely",
+    "effective": "2026-11-26T11:36:16+02:00",
+    "event": "Minor Fog Warning",
+    "expires": "2026-11-26T11:36:15+02:00",
+    "language": "en-GB",
+    "onset": "2026-11-26T11:36:15+02:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "4; Fog",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "Lithuanian Hydrometeorological Service under the Ministry of Environment",
+    "severity": "Minor",
+    "urgency": "Past"
+   }
+  ],
+  "msgType": "Update",
+  "references": "LHMS,2.49.0.0.440.0.LT.261125140351_04_000,2026-11-25T14:03:51+02:00",
+  "scope": "Public",
+  "sender": "LHMS",
+  "sent": "2026-11-26T11:36:16+02:00",
+  "status": "Actual"
+ },
+ "uuid": "6b5e811d-338f-442f-b2e0-a17537240797"
+}

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.352.0.IS.261129062951.11229</identifier>
+  <sender>forecaster@vedur.is</sender>
+  <sent>2026-11-29T06:29:51-00:00</sent>
+  <status>Actual</status>
+  <msgType>Update</msgType>
+  <scope>Public</scope>
+  <references>forecaster@vedur.is,2.49.0.0.352.0.IS.261128151105.11217,2026-11-28T15:11:05+00:00</references>
+  <info>
+    <language>is-IS</language>
+    <category>Met</category>
+    <event>Veðurviðvörun: Vindur</event>
+    <responseType>AllClear</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Moderate</severity>
+    <certainty>Likely</certainty>
+    <eventCode>
+      <valueName>alertType</valueName>
+      <value>Wind</value>
+    </eventCode>
+    <effective>2026-11-29T06:29:51-00:00</effective>
+    <onset>2026-11-29T04:00:00-00:00</onset>
+    <expires>2026-11-29T09:00:00-00:00</expires>
+    <senderName>IMO - Meteorologist on duty</senderName>
+    <headline>Sunnan hvassviðri eða stormur og hríð á fjallvegum</headline>
+    <description>Sunnan 15-23 m/s og vindhviður staðbundið yfir 35 m/s. Einnig má búast við snjókomu á fjallvegum með versnandi færð. Varasamt ferðaveður.</description>
+    <instruction>Fyrir frekar upplýsingar sjá: https://www.vedur.is/vidvaranir</instruction>
+    <web>http://www.vedur.is/#spasvaedi=ve</web>
+    <contact>forecaster@vedur.is</contact>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>2; yellow; Moderate</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>1; Wind</value>
+    </parameter>
+    <resource>
+      <resourceDesc>Icon: Vindur</resourceDesc>
+      <mimeType>image/png</mimeType>
+      <size>17296</size>
+      <uri>https://cdn.vedur.is/cap/v1/icons/yellow_wind.png</uri>
+      <digest>1c8015126336af265ec36ef202e91611f9cfd7a7</digest>
+    </resource>
+    <area>
+      <areaDesc>Vestfirðir</areaDesc>
+      <polygon>65.81,-24.11 66.06,-23.86 66.3,-23.27 66.56,-23.1 66.52,-22.87 66.47,-22.58 65.99,-22 65.7,-22 65.69,-22.54 65.65,-23.01 65.6,-23.39 65.59,-23.65 65.71,-24.01 65.81,-24.11</polygon>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>IS005</value>
+      </geocode>
+    </area>
+  </info>
+  <info>
+    <language>en-GB</language>
+    <category>Met</category>
+    <event>Weather Warning: Wind</event>
+    <responseType>AllClear</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Moderate</severity>
+    <certainty>Likely</certainty>
+    <eventCode>
+      <valueName>alertType</valueName>
+      <value>Wind</value>
+    </eventCode>
+    <effective>2026-11-29T06:29:51-00:00</effective>
+    <onset>2026-11-29T04:00:00-00:00</onset>
+    <expires>2026-11-29T09:00:00-00:00</expires>
+    <senderName>IMO - Meteorologist on duty</senderName>
+    <headline>Southerly strong gale and snow on mountain roads</headline>
+    <description>Southerly 15-23 m/s and windgusts locally over 35 m/s. Snow is also expected on mountain roads with deteriorating driving conditions. Hazardous traveling conditions.</description>
+    <instruction>For further information see: https://en.vedur.is/alerts</instruction>
+    <web>http://en.vedur.is/#forec_area=ve</web>
+    <contact>forecaster@vedur.is</contact>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>2; yellow; Moderate</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>1; Wind</value>
+    </parameter>
+    <resource>
+      <resourceDesc>Icon: Wind</resourceDesc>
+      <mimeType>image/png</mimeType>
+      <size>17296</size>
+      <uri>https://cdn.vedur.is/cap/v1/icons/yellow_wind.png</uri>
+      <digest>1c8015126336af265ec36ef202e91611f9cfd7a7</digest>
+    </resource>
+    <area>
+      <areaDesc>Westfjords</areaDesc>
+      <polygon>65.81,-24.11 66.06,-23.86 66.3,-23.27 66.56,-23.1 66.52,-22.87 66.47,-22.58 65.99,-22 65.7,-22 65.69,-22.54 65.65,-23.01 65.6,-23.39 65.59,-23.65 65.71,-24.01 65.81,-24.11</polygon>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>IS005</value>
+      </geocode>
+    </area>
+  </info>
+</alert>

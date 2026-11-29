@@ -1,0 +1,97 @@
+{
+ "alert": {
+  "identifier": "2.49.0.0.300.0.GR.261129165300.200000016",
+  "incidents": "Update",
+  "info": [
+   {
+    "area": [
+     {
+      "areaDesc": "Kriti",
+      "geocode": [
+       {
+        "value": "GR016",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "description": "Locally storm winds 10 beaufort.\nTAKE ACTION to protect yourself. Risk to personal safety from uprooted trees and flying debris. Widespread structural damage, road closures and power outages are expected",
+    "effective": "2026-11-29T16:53:00+00:00",
+    "event": "Extreme Wind warning",
+    "expires": "2026-11-30T22:00:00+00:00",
+    "headline": "Red Wind warning for Kriti",
+    "language": "en-GB",
+    "onset": "2026-11-29T21:59:00+00:00",
+    "parameter": [
+     {
+      "value": "1; Wind",
+      "valueName": "awareness_type"
+     },
+     {
+      "value": "4; Red; Extreme",
+      "valueName": "awareness_level"
+     }
+    ],
+    "responseType": [
+     "None"
+    ],
+    "senderName": "Hnms Forecaster",
+    "severity": "Extreme",
+    "urgency": "Expected",
+    "web": "https://www.emy.gr"
+   },
+   {
+    "area": [
+     {
+      "areaDesc": "Κρήτη",
+      "geocode": [
+       {
+        "value": "GR016",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "description": "Συνθήκες θύελλας. Κατά τόπους άνεμοι έντασης 10 μποφόρ. \nΠΑΡΤΕ ΜΕΤΡΑ για να προστατεύσετε τον εαυτό σας. Κίνδυνος για την προσωπική σας ασφάλεια από ξεριζωμένα δέντρα και παρασυρόμενα αντικείμενα. Αναμένονται εκτεταμένες ζημιές, κλείσιμο δρόμων και διακοπή στην ηλεκτροδότηση",
+    "effective": "2026-11-29T16:53:00+00:00",
+    "event": "Προειδοποίηση για άνεμο",
+    "expires": "2026-11-30T22:00:00+00:00",
+    "headline": "Κόκκινη προειδοποίηση για Κρήτη",
+    "language": "el-GR",
+    "onset": "2026-11-29T21:59:00+00:00",
+    "parameter": [
+     {
+      "value": "1; Wind",
+      "valueName": "awareness_type"
+     },
+     {
+      "value": "4; Red; Extreme",
+      "valueName": "awareness_level"
+     }
+    ],
+    "responseType": [
+     "None"
+    ],
+    "senderName": "Hnms Forecaster",
+    "severity": "Extreme",
+    "urgency": "Expected",
+    "web": "https://www.emy.gr"
+   }
+  ],
+  "msgType": "Update",
+  "references": "emk@hnms.gr,2.49.0.0.300.0.GR.261129041000.100000016,2026-11-29T04:10:00+00:00",
+  "scope": "Public",
+  "sender": "emk@hnms.gr",
+  "sent": "2026-11-29T16:53:00+00:00",
+  "status": "Actual"
+ },
+ "uuid": "6d2cd4d6-2c6d-4ee5-abf5-9d1ac5e8d623"
+}
