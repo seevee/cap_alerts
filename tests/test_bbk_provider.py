@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,7 @@ from custom_components.cap_alerts.const import (
     BBK_CHANNELS,
     BBK_DASHBOARD_URL,
     BBK_GEOJSON_URL,
+    BBK_INDEX_STAND_IN_LIMIT,
     BBK_MAPDATA_URL,
     BBK_WARNING_URL,
     CONF_GPS_LOC,
@@ -848,6 +849,165 @@ async def test_a_dead_channel_index_is_warned_about_once_per_streak(caplog):
         responses[dead] = (503, "")
         await fetch()
         assert len(unavailable()) == 2
+
+
+# ---------------------------------------------------------------------------
+# A failed channel index (#453)
+# ---------------------------------------------------------------------------
+
+
+class _Polls:
+    """One provider polled repeatedly over the same session and cache."""
+
+    def __init__(self, responses: dict[str, Any], monkeypatch) -> None:
+        self.session = StubSession(responses)
+        self.provider = BBKProvider()
+        self.cache = CAPContentCache()
+        self.clock = 1000.0
+        monkeypatch.setattr(_bbk_mod, "monotonic", lambda: self.clock)
+
+    async def poll(self, *, after: timedelta = timedelta(minutes=5)) -> list[str]:
+        self.clock += after.total_seconds()
+        alerts = await self.provider.async_fetch(
+            self.session,  # type: ignore[arg-type]
+            {CONF_GPS_LOC: _IN_MOWAS},
+            {},
+            cap_content_cache=self.cache,
+            user_agent="test",
+        )
+        return [a.identifier for a in alerts]
+
+
+async def test_a_failed_channel_index_does_not_end_its_warnings(monkeypatch):
+    """The issue's three polls: the MoWaS index answers, fails, answers. The
+    warning has no ``expires``, so absent from the middle poll it would end
+    and be created again."""
+    responses = _gps_responses()
+    live = responses[_mapdata_url("mowas")]
+    responses[_mapdata_url("mowas")] = [live, (503, ""), live]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(3)] == [[_MOW_ID]] * 3
+
+
+async def test_a_malformed_channel_index_is_stood_in_for_too(monkeypatch):
+    responses = _gps_responses()
+    responses[_mapdata_url("mowas")] = [responses[_mapdata_url("mowas")], "{bad json"]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(2)] == [[_MOW_ID]] * 2
+
+
+async def test_the_stand_in_ends_at_its_limit(monkeypatch):
+    responses = _gps_responses()
+    responses[_mapdata_url("mowas")] = [
+        responses[_mapdata_url("mowas")],
+        (503, ""),
+        (503, ""),
+        (503, ""),
+    ]
+    polls = _Polls(responses, monkeypatch)
+    assert await polls.poll() == [_MOW_ID]
+    just_inside = BBK_INDEX_STAND_IN_LIMIT - timedelta(seconds=1)
+    assert await polls.poll(after=just_inside) == [_MOW_ID]
+    assert await polls.poll(after=timedelta(seconds=1)) == []
+    assert await polls.poll() == []
+
+
+async def test_a_good_read_restarts_the_stand_in(monkeypatch):
+    """The bound runs from the last read that answered, not the first."""
+    responses = _gps_responses()
+    live = responses[_mapdata_url("mowas")]
+    responses[_mapdata_url("mowas")] = [live, live, (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    await polls.poll()
+    await polls.poll(after=BBK_INDEX_STAND_IN_LIMIT)
+    assert await polls.poll(after=timedelta(minutes=30)) == [_MOW_ID]
+
+
+async def test_an_index_that_empties_is_believed(monkeypatch):
+    """Only a failure is stood in for. An index that answers with nothing has
+    withdrawn its warnings, and a later failure has nothing to bring back."""
+    responses = _gps_responses()
+    responses[_mapdata_url("mowas")] = [
+        responses[_mapdata_url("mowas")],
+        "[]",
+        (503, ""),
+    ]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(3)] == [[_MOW_ID], [], []]
+
+
+async def test_a_warning_withdrawn_while_its_index_is_down_still_ends(monkeypatch):
+    """The stood-in row keeps the document in the poll, and the document is
+    what says the warning is withdrawn."""
+    archive = (
+        "https://warnung.bund.de/api31/archive/alerts/" + _MOW_ID + "?contentType=json"
+    )
+    responses = _gps_responses()
+    responses[_mapdata_url("mowas")] = [responses[_mapdata_url("mowas")], (503, "")]
+    responses[_warning_url(_MOW_ID)] = [
+        (200, _fixture("bbk_warning_mowas.json"), {"ETag": '"1"'}),
+        (302, "", {"Location": archive}),
+    ]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(2)] == [[_MOW_ID], []]
+
+
+async def test_a_stood_in_row_past_its_expiry_is_dropped(monkeypatch):
+    """The expiry filter runs after the stand-in, so a DWD row does not
+    outlive its ``expiresDate`` for being remembered."""
+    responses = _gps_responses()
+    dwd = _mapdata_url("dwd")
+    responses[dwd] = [responses[dwd], (503, ""), (503, "")]
+    polls = _Polls(responses, monkeypatch)
+
+    def document_fetches() -> int:
+        return polls.session.requested.count(_warning_url(_DWD_MAP_ID))
+
+    await polls.poll()
+    await polls.poll()
+    assert document_fetches() == 2  # the stood-in row is read like a listed one
+    late = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    real = _bbk_mod._live_entries
+    monkeypatch.setattr(_bbk_mod, "_live_entries", lambda e, now=None: real(e, late))
+    await polls.poll()
+    assert document_fetches() == 2
+
+
+async def test_every_index_failing_raises_whatever_is_remembered(monkeypatch):
+    responses = _gps_responses()
+    for channel in BBK_CHANNELS:
+        url = _mapdata_url(channel)
+        responses[url] = [responses[url], (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    await polls.poll()
+    with pytest.raises(ProviderError, match="no index available"):
+        await polls.poll()
+
+
+async def test_a_failed_index_is_warned_about_once_per_stage(monkeypatch, caplog):
+    responses = _gps_responses()
+    dead = _mapdata_url("mowas")
+    responses[dead] = [responses[dead]] + [(503, "")] * 4
+    polls = _Polls(responses, monkeypatch)
+
+    def messages() -> list[str]:
+        return [
+            r.getMessage().split(":")[1].strip()
+            for r in caplog.records
+            if "index unavailable" in r.getMessage()
+        ]
+
+    with caplog.at_level(logging.WARNING, logger="custom_components.cap_alerts"):
+        await polls.poll()
+        await polls.poll()
+        await polls.poll()
+        assert messages() == ["index unavailable, its last read stands in"]
+        await polls.poll(after=BBK_INDEX_STAND_IN_LIMIT)
+        await polls.poll()
+        assert messages() == [
+            "index unavailable, its last read stands in",
+            "index unavailable, continuing without it",
+        ]
 
 
 def test_gps_filter_fails_loud_on_point_only_geometry():

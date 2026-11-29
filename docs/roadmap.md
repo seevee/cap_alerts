@@ -243,11 +243,13 @@ instead keeps the last-known-good snapshot (the coordinator retains `data` on
 `UpdateFailed`; `_sync_alert_entities` computes an empty removal set, so no
 alert entities are deleted) at the cost of the poll going stale.
 
-BBK is the one provider that does not fail closed today. In GPS and tracker
-scopes it reads five channel indexes and carries on when one of them fails, so
-a MoWaS warning, which publishes no `expires`, ends on the failed index and is
-created again when the index answers (#453). The fix on that issue is local to
-the provider; the design below would close it for every source.
+BBK is the one provider that carries on with part of its feed. In GPS and
+tracker scopes it reads five channel indexes, and a MoWaS warning, which
+publishes no `expires`, used to end on a failed index and be created again
+when the index answered (#453). The last good read of a failed index now
+stands in for it for 90 minutes, which is local to the provider and bounded;
+past the bound the warnings end as before. The design below would close it
+for every source.
 
 The limitation this leaves: a partial feed still contains valid, parseable
 entries, and on a **cold start / backfill** there is no prior snapshot to fall
