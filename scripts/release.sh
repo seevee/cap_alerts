@@ -206,7 +206,12 @@ STABLE_TAGS=(--tag-pattern "^v[0-9]+\.[0-9]+\.[0-9]+$")
 export GITHUB_TOKEN="${GITHUB_TOKEN:-$(gh auth token)}"
 
 IS_PRERELEASE=false
-NOTES_FLAGS=()
+# Only tags in this branch's history bound the notes. A patch tagged on a
+# maintenance branch (v0.8.3 on release/v0.8.x) is newer by date than main's
+# last prerelease, and without this git-cliff ranges from it: everything on
+# main since the fork point counts as unreleased, and the 0.9.0-alpha.4 body
+# came out listing alpha.1 to alpha.4.
+NOTES_FLAGS=(--use-branch-tags)
 
 if [[ "$VERSION" =~ -(alpha|beta|rc)\. ]]; then
   IS_PRERELEASE=true

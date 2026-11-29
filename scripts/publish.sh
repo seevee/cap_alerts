@@ -100,7 +100,9 @@ pip install "$(grep '^git-cliff' requirements_test.txt)" >/dev/null 2>&1 || true
 # token lifts the rate limit.
 export GITHUB_TOKEN="${GITHUB_TOKEN:-$(gh auth token)}"
 
-CLIFF_FLAGS=()
+# Only this branch's tags, for the reason given in release.sh: a newer tag on
+# another branch otherwise widens the range to several releases.
+CLIFF_FLAGS=(--use-branch-tags)
 if [ "$PRERELEASE" = false ]; then
   CLIFF_FLAGS+=(--tag-pattern "^v[0-9]+\.[0-9]+\.[0-9]+$")
 fi
