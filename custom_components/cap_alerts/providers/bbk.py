@@ -42,6 +42,13 @@ leaves the index, which is this feed's contract: warnung.bund.de lists live
 warnings and withdraws the rest. DWD documents do carry ``expires`` and are
 retained until it when the index blinks.
 
+A point scope reads five channel indexes, and one of them failing is not a
+withdrawal. The last good read of each stands in for a failed one for up to
+``BBK_INDEX_STAND_IN_LIMIT``, so a MoWaS warning does not end on a 503 and
+come back on the next poll (#453). The documents behind a stood-in row are
+still revalidated, so a warning withdrawn during the outage ends on its
+redirect as usual.
+
 The index lags the withdrawal. A withdrawn MoWaS warning stays listed for
 hours (5 of 29 rows on 2026-10-08, #295) while its document URL already 302s
 to ``archive/alerts/{id}``, a copy of a different shape: headline prefixed
@@ -73,6 +80,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Any
 
 import aiohttp
@@ -84,6 +92,7 @@ from ..const import (
     BBK_DASHBOARD_URL,
     BBK_GEOJSON_URL,
     BBK_ID_PREFIX_CHANNELS,
+    BBK_INDEX_STAND_IN_LIMIT,
     BBK_MAPDATA_URL,
     BBK_WARNING_URL,
     CONF_GPS_LOC,
@@ -350,9 +359,13 @@ class BBKProvider:
     """warnung.bund.de indexes → CAP-over-JSON documents → CAPAlert."""
 
     def __init__(self) -> None:
-        # Per index URL: whether its current failure streak has been logged,
-        # so a dead channel costs one warning rather than one per poll.
-        self._index_warned: dict[str, bool] = {}
+        # Per index URL: what its current failure streak has been logged as
+        # (stood in for, then gone without), so a dead channel costs one
+        # warning per stage rather than one per poll.
+        self._index_warned: dict[str, str] = {}
+        # Per index URL: when it last answered (monotonic seconds) and the
+        # rows it listed, to stand in while it fails (#453).
+        self._index_reads: dict[str, tuple[float, tuple[_IndexEntry, ...]]] = {}
 
     @property
     def name(self) -> str:
@@ -420,14 +433,18 @@ class BBKProvider:
             *[self._fetch_index(session, url, headers) for url in urls],
             return_exceptions=True,
         )
+        now = monotonic()
+        limit = BBK_INDEX_STAND_IN_LIMIT.total_seconds()
         entries: list[_IndexEntry] = []
         failures: dict[str, str] = {}
         for url, payload in zip(urls, payloads):
             if isinstance(payload, BaseException):
                 failures[url] = str(payload)
                 continue
-            self._index_warned[url] = False
-            entries.extend(_parse_index(payload, expires_key=expires_key))
+            self._index_warned.pop(url, None)
+            rows = _parse_index(payload, expires_key=expires_key)
+            self._index_reads[url] = (now, tuple(rows))
+            entries.extend(rows)
         # One channel index failing leaves the others authoritative for their
         # own alerts; all of them failing leaves nothing to tell an outage from
         # a quiet day, and the coordinator must not read that as every alert
@@ -435,12 +452,29 @@ class BBKProvider:
         if len(failures) == len(urls):
             detail = "; ".join(f"{url}: {err}" for url, err in failures.items())
             raise ProviderError(f"BBK: no index available ({detail})")
+        # A failed channel says nothing about its warnings, and the ones with
+        # no ``expires`` would end on its silence, so its last good read
+        # stands in until the bound runs out (#453).
         for url, err in failures.items():
-            if not self._index_warned.get(url):
+            last = self._index_reads.get(url)
+            if last is not None and now - last[0] < limit:
+                entries.extend(last[1])
+                stage = "stand_in"
+            else:
+                stage = "without"
+            if self._index_warned.get(url) == stage:
+                continue
+            self._index_warned[url] = stage
+            if stage == "stand_in":
+                _LOGGER.warning(
+                    "BBK: index unavailable, its last read stands in: %s: %s",
+                    url,
+                    err,
+                )
+            else:
                 _LOGGER.warning(
                     "BBK: index unavailable, continuing without it: %s: %s", url, err
                 )
-                self._index_warned[url] = True
 
         live = _live_entries(entries)
         if not live:

@@ -408,8 +408,9 @@ entry removes it. Recorder history for past alert entities ages out under your
   granularity warnung.bund.de answers at. Weather warnings on the DWD channel
   are the same ones MeteoAlarm Germany relays (levels 3 and up only), so a
   German user running both gets those twice. MoWaS messages carry no expiry
-  and end when the feed withdraws them. Each alert names its channel in the
-  `bbk_channel` parameter.
+  and end when the feed withdraws them. In GPS and tracker scopes a channel
+  index that stops answering is not read as a withdrawal for the first 90
+  minutes. Each alert names its channel in the `bbk_channel` parameter.
 - **AU** reads one EDXL-wrapped CAP-AU document per state. Severity is the
   Australian Warning System tier (`AlertLevel`: Advice → `moderate`, Watch and
   Act → `severe`, Emergency Warning → `extreme`), not the near-uniform CAP

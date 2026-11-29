@@ -553,6 +553,19 @@ BBK_GEOJSON_URL = BBK_API_BASE + "/warnings/{warning_id}.geojson"
 # federal-state flood portal. Ordered as the app lists them.
 BBK_CHANNELS: tuple[str, ...] = ("mowas", "katwarn", "biwapp", "lhp", "dwd")
 
+# How long a channel index that fails may be stood in for by its last good
+# read (#453). The civil-protection channels publish no ``expires``, so without
+# a stand-in one failed index ends every warning on that channel and the next
+# good read creates them again. The stand-in cannot hold a withdrawn warning
+# in sight: its document is revalidated every poll and a withdrawal answers
+# with the redirect into ``archive/`` whatever the index says. What it does
+# cost is that a warning first listed during the outage waits for the index.
+# The bound is WMO's (``WMO_HEAVY_INDEX_STAND_IN_LIMIT``), not a measurement:
+# no outage of a single channel has been captured. Past it the channel's
+# warnings go absent as they did before, so an index that went away for good
+# does not keep its last rows in sight forever.
+BBK_INDEX_STAND_IN_LIMIT = timedelta(minutes=90)
+
 # Warning-id prefix → channel, for the ``bbk_channel`` parameter. The prefix
 # names the originating source on every id the API mints; ``dwdmap.`` is the
 # DWD channel's map-layer document (what mapData lists) and ``dwd.`` the

@@ -1189,10 +1189,14 @@ still runs within a poll as insurance. MoWaS documents publish **no
 `expires`** (and no `onset`), so under the default absence policy they end
 when the index withdraws them, which is the feed's contract. DWD documents
 carry `expires` and are retained until it when the index blinks. A MoWaS
-warning is not: in GPS and tracker scopes one failed channel index reads as
-that channel's warnings withdrawn, so they end and are created again when the
-index answers (#453). A district scope reads one dashboard URL and fails the
-poll instead.
+warning has nothing to hold it, so in GPS and tracker scopes a channel index
+that fails is stood in for by its last good read, for up to
+`BBK_INDEX_STAND_IN_LIMIT` (90 minutes, #453). Before that, one failed index
+read as the channel's warnings withdrawn: they ended and were created again
+when it answered. The stood-in rows go through the same document fetch, so a
+warning withdrawn during the outage still ends on its redirect; a warning
+first listed during it waits for the index. A district scope reads one
+dashboard URL and fails the poll instead.
 
 **Withdrawal before the index catches up.** A withdrawn MoWaS warning stays
 listed for hours while its document URL 302s into `archive/` (#295), so the
