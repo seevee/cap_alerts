@@ -108,6 +108,9 @@ class _StubResponse:
 
         return json.loads(self._body)
 
+    async def read(self) -> bytes:
+        return self._body if isinstance(self._body, bytes) else self._body.encode()
+
     async def __aenter__(self) -> Self:
         return self
 

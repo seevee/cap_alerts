@@ -192,6 +192,17 @@ ECCC_PROVINCES = {
     "YT",
 }
 
+# MeteoAlarm's host sends no validators, so a poll asks HEAD for the feed's
+# Content-Length and downloads only when it differs from the body it kept
+# (#446). A change that keeps the length would go unseen, so the feed is
+# downloaded whole this often whatever HEAD says. Measured 2026-11-11 over
+# 24 h at a 10-minute cadence, all 38 countries: 160 of 5,361 consecutive
+# pairs changed, every one of them in length. Seconds.
+METEOALARM_FULL_REFRESH = 3 * 60 * 60
+# The HEAD answers in 0.5 to 2.1 s (Norway, Germany, 2026-11-21). One that
+# takes longer than this is abandoned and the poll downloads as before.
+METEOALARM_HEAD_TIMEOUT = 30
+
 # MeteoAlarm legacy Atom feed slugs, keyed by ISO 3166-1 alpha-2 country
 # code. The feed URL is country-name-slugged, not code-slugged — verified
 # against https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-<slug>.

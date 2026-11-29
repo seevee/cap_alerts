@@ -111,7 +111,7 @@ custom_components/cap_alerts/
     eccc.py               # Environment Canada NAAD Atom feed (GeoRSS host union + CAP bodies); the index download and its parse are shared by the entries on a session (#420)
     eccc_ingest.py        # NAADIngest (PushIngest): the live document set, admission, heartbeat rebuilds, reconnect/resync backfill, repository recovery (#164)
     naad_stream.py        # NAAD TLS streaming transport: frame reassembly, heartbeats, watchdog, reconnect/backoff — no alert semantics
-    meteoalarm.py         # MeteoAlarm (EUMETNET) per-country CAP JSON
+    meteoalarm.py         # MeteoAlarm (EUMETNET) per-country CAP JSON; the host sends no validators, so a poll asks HEAD and downloads only when Content-Length differs from the body it kept, with a full download every 3 h; one read per country shared by the entries on a session (#446)
     wmo.py                # WMO: the authority's own feed (registry record) first, the retired SWIC mirror merged in where it still answers (#333: backs off after 3 x 404), unioned by CAP identifier, RSS or Atom index → CAP XML; per-language <info> selection; Buddhist-Era year fix; a heavy authority index is re-read every 30 min with its last link list standing in (#309)
     gdacs.py              # GDACS: two global RSS indexes unioned → CAPAlert (no CAP body exists); per-episode GeoJSON geometry, RSS-stage filters, eventid-based identity
     bbk.py                # BBK / NINA (Germany): district dashboard or five channel indexes → CAP-over-JSON documents + per-warning GeoJSON; MoWaS/KATWARN/BIWAPP/LHP + DWD relay

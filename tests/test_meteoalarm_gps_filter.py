@@ -67,6 +67,9 @@ class _FakeResponse:
     async def json(self, content_type=None):
         return json.loads(self._body)
 
+    async def read(self):
+        return self._body.encode()
+
 
 class _FakeSession:
     def __init__(self, payload: dict, status: int = 200):
