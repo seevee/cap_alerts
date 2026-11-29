@@ -34,7 +34,7 @@ The soak, so it can be judged failed or passed:
    triggers (#280, #326) and the lifecycle-field restore across a restart
    (#350) are the two parts of the contract that no custom-repository user
    had for long, so the soak runs on the first stable release that ships
-   both, not on the one listed today.
+   both. That is 0.8.0 (2026-11-05), the day after the listing.
 3. **Six weeks**, counted from the listing. Core releases monthly, so that
    spans at least one core update, and with it the restart and restore path
    on every install.
@@ -47,7 +47,8 @@ The soak, so it can be judged failed or passed:
 Not required: an install count, or a second Python integration consuming the
 neutral layer. §5 of the RFC describes a hub extraction with three consumers
 behind it as the path to stage 1. That is the path, not the gate: the hub
-stays unscheduled until an outside consumer commits (#216), and none has.
+stays unscheduled until an outside consumer commits, and none has. Its in-repo
+first step, the neutrality pass, is done (#216).
 
 If the listing stalls for reasons unrelated to the integration, submission
 goes ahead on the custom-repository evidence and says so. The gate exists to
@@ -59,8 +60,9 @@ make the evidence better, not to hand the decision to the HACS queue.
 
 Closed without building. Each source's re-issue identity, and why it stays per
 source, is in [`architecture.md`](architecture.md#re-issue-identity-is-per-source-issue-116).
-The trigger to revisit is an out-of-tree provider under the hub split (#216)
-that needs identity declarable rather than copied.
+The trigger to revisit is an out-of-tree provider under the hub split
+(unscheduled; #216 was its in-repo first step) that needs identity declarable
+rather than copied.
 
 A user-facing identity strategy (`stable_event` vs. `message_strict`) was also
 considered and isn't wanted: the choice belongs in the table per source, not in
@@ -90,11 +92,11 @@ providers. What remains provider-shaped by design:
 
 ## Parameter extraction policy
 
-Providers copy `<parameter>` blocks into `CAPAlert.parameters` wholesale (ECCC
-and WMO also merge `<eventCode>` in), and nothing bounds what a source can put
-there. It no longer threatens the recorder: `AlertEntity` declares `parameters`
-unrecorded (#150), so the ceiling is measured without it and the payload budget
-holds regardless of how much a feed sends.
+Providers copy `<parameter>` blocks into `CAPAlert.parameters` wholesale (NWS,
+ECCC, WMO and BBK also merge the event codes in), and nothing bounds what a
+source can put there. It no longer threatens the recorder: `AlertEntity`
+declares `parameters` unrecorded (#150), so the ceiling is measured without it
+and the payload budget holds regardless of how much a feed sends.
 
 What's left is a display and websocket concern — the block still rides on the
 state object, so a source that publishes 40 KB of parameters ships it to every
@@ -173,9 +175,9 @@ ECCC streaming shipped in 0.2.0 and its design lives in
 **48-hour HTTP short-term repository** is now in use for the gap it can close
 (#164): every heartbeat lists the last ten alerts as `(sender, identifier,
 sent)` triples, the repository serves each by a URL built from that triple,
-and the coordinator fetches whatever it has not seen. That covers a reconnect
-window without depending on the GeoRSS index, which omitted live alerts in
-every sample taken from 2026-07-30 until the gap closed on 2026-10-02.
+and the ingest (`NAADIngest`) fetches whatever it has not seen. That covers a
+reconnect window without depending on the GeoRSS index, which omitted live
+alerts in every sample taken from 2026-07-30 until the gap closed on 2026-10-02.
 
 What stays open is **cold start**. Setup and the periodic resync still go
 through the GeoRSS feed, so the `_download_feed` truncation guard and the
@@ -240,6 +242,12 @@ the worst failure mode for a weather-alert system. Discarding
 instead keeps the last-known-good snapshot (the coordinator retains `data` on
 `UpdateFailed`; `_sync_alert_entities` computes an empty removal set, so no
 alert entities are deleted) at the cost of the poll going stale.
+
+BBK is the one provider that does not fail closed today. In GPS and tracker
+scopes it reads five channel indexes and carries on when one of them fails, so
+a MoWaS warning, which publishes no `expires`, ends on the failed index and is
+created again when the index answers (#453). The fix on that issue is local to
+the provider; the design below would close it for every source.
 
 The limitation this leaves: a partial feed still contains valid, parseable
 entries, and on a **cold start / backfill** there is no prior snapshot to fall

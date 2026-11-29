@@ -224,9 +224,10 @@ wholly inside its zone as built, and is otherwise kept at a finer tolerance:
 the first build dropped them all and left 12,323 places out. The builder
 refuses to write, exit 2, when a zone has no outline or a record cannot be
 placed (`--allow-absent` and `--allow-unusual-source` override), and when the
-reader refuses what it built. The dataset is not committed and nothing
-publishes it yet; #316 plans it as an asset on the code release that pins its
-hash.
+reader refuses what it built. The dataset is not committed.
+`scripts/publish.sh --zone-data` attaches it as an asset on the code release
+that pins its hash (#450, steps in `CONTRIBUTING.md`); as of 0.9.0-alpha.4 no
+release has carried it.
 
 `scripts/check_zone_dataset.py` (needs `pyshp`, read-only) is the check to
 run between building and publishing. It reads the shapefiles again and asks

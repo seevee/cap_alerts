@@ -176,7 +176,7 @@ data:
   superseded_by: <CAP identifier>     # incident_removed only, with removal_reason=superseded; omitted when unpublished
 ```
 
-**`changed_fields` is a notify list, not a diff.** The reference implementation reports `headline`, `description`, `instruction`, `severity_normalized`, `phase`, `expires` and `area_desc`, the fields a consumer would re-notify on. Timestamps that move on every re-issue are excluded on purpose. A field's absence from the list does not mean it is unchanged, and a core contract should either rename it or define it in exactly these terms.
+**`changed_fields` is a notify list, not a diff.** The reference implementation reports `headline`, `description`, `instruction`, `severity_normalized`, `phase`, `expires`, `ends` and `area_desc`, the fields a consumer would re-notify on. Timestamps that move on every re-issue are excluded. A field's absence from the list does not mean it is unchanged, and a core contract should either rename it or define it in exactly these terms.
 
 **`entity_id` is present on every event for an incident that has an entity.** Creations wait in the store until the entity has been added and fire after its first state write, so a listener can read the attributes on the event. The key is omitted only where no entity ever existed: a first sighting that is already terminal, or an entity the registry holds but never added ([evidence](docs/evidence/restart-revalidates-instead-of-reannouncing.md)).
 
@@ -193,7 +193,7 @@ data:
 | `expired` | `superseded` | The routine ECCC `transitioned_out` shape, `expires ≈ sent` |
 | any | *(omitted)* | The provider published no recognized signal. Never read as `ended` |
 
-Today ECCC is the only shipped source that supplies a reason. The field is scoped to the area group, not the document.
+Today only ECCC and TWC supply a reason. ECCC's is scoped to the area group, not the document.
 
 **`superseded_by` names the successor by CAP identifier, when the source does.** CAP `<references>` never carries this at ECCC, where watches and warnings are separate chains; a CAP-CP parameter does, and the reference implementation publishes it. It is a hint, since 18 of 27 measured targets never appeared on the feed, present only with `removal_reason: superseded`. It is an identifier and not an `incident_id` because sources name documents, not incidents ([evidence](docs/evidence/superseded-by-dangles-two-times-in-three.md)).
 
@@ -210,7 +210,7 @@ A severe-weather multipolygon can exceed 16 KB alone. Putting it in the state ma
 - Cards fetch lazily. Most renders never need geometry; a map card fetches once per visible incident.
 - Long-form text is bounded at the payload, not the field. `description`, `instruction` and their localized siblings are published in full, and the serialized attribute set is measured the way the recorder measures it. Only an incident that would not fit is trimmed, in a fixed priority order (§7.2). Trimmed text is not recoverable from the platform; a consumer follows `web` to the authority's copy.
 
-**The handle is namespaced by the scope that owns the store.** `{provider}:{alert_id}` collides as soon as two config entries see the same alert, and whichever writes second wins the slot. The reference implementation keys on `{entry_id}:{provider}:{alert_id}` and treats the composite as opaque. A core store namespaces at least as widely as it is shared.
+**The handle is namespaced by the scope that owns the store.** `{provider}:{alert_id}` collides as soon as two config entries see the same alert, and whichever writes second wins the slot. The reference implementation keys on `{entry_id}:{provider}:{alert_id}:{shape_hash}` and treats the composite as opaque. A core store namespaces at least as widely as it is shared.
 
 **Geometry is more than polygons.** CAP gives an `<area>` `<polygon>` and `<circle>`; a point arrives as a zero-radius circle. The richer areal shape takes the `geometry` slot, points publish alongside it in `points`, and a point becomes the geometry only when no polygon exists. A circle with a real radius is left unmaterialized rather than approximated. Separately fetched geometry is also the less reliable half of the record, and a core implementation should degrade it independently: a slow polygon ships its alert without a shape for a cycle, a failed fetch keeps the last good one ([evidence](docs/evidence/geometry-budget-must-be-per-entry.md)).
 
@@ -273,7 +273,7 @@ At any moment, registered incident entities correspond one to one with active in
 
 State values are stable English tokens and are never localized at the entity. Display translation uses HA's standard `translations/<lang>.json` mechanism, as `weather` and `cover` do. In the first stage that means state translations for the `incident` device class in `sensor`. Without them the frontend shows the raw token ([evidence](docs/evidence/core-accepts-a-custom-incident-device-class.md)).
 
-Provider text is handled in the provider layer. Each integration exposes a `language` option. One-language providers fill the primary fields and set `language`. Multi-language providers (ECCC, MeteoAlarm, WMO) select the user's language for the primary fields and expose the alternate as `*_alt` with `language_alt`. Which block is the alternate is a rule, not document order: English when the primary is not English, else the first other language. The alternate text sits inside the §2.4 bound and is the first spent when an incident does not fit; in a live sweep the localized copy ran longer than the primary 69% of the time (§7.2). Identity is computed from language-independent fields so the two languages share one entity ([evidence](docs/evidence/the-alternate-language-is-a-rule-not-document-order.md)).
+Provider text is handled in the provider layer. Each integration exposes a `language` option. One-language providers fill the primary fields and set `language`. Multi-language providers (ECCC, MeteoAlarm, WMO, BBK) select the user's language for the primary fields and expose the alternate as `*_alt` with `language_alt`. Which block is the alternate is a rule, not document order: English when the primary is not English, else the first other language. The alternate text sits inside the §2.4 bound and is the first spent when an incident does not fit; in a live sweep the localized copy ran longer than the primary 69% of the time (§7.2). Identity is computed from language-independent fields so the two languages share one entity ([evidence](docs/evidence/the-alternate-language-is-a-rule-not-document-order.md)).
 
 ---
 
@@ -458,7 +458,7 @@ attributes:
     UGC: [NYZ071, NYZ072]
     SAME: ["036119", "036005"]
   bbox: [-73.98, 40.85, -73.74, 41.02]
-  geometry_ref: 01J8Z3K5R7Q9X2M4N6P8T0V1W3:nws:OKX.SV.W.0042.2026
+  geometry_ref: 01J8Z3K5R7Q9X2M4N6P8T0V1W3:nws:OKX.SV.W.0042.2026:9a41c2e0
   language: "en-US"
   parameters:
     VTEC: ["/O.NEW.KOKX.SV.W.0042.260414T1947Z-260414T2045Z/"]
@@ -503,7 +503,7 @@ attributes:
 
 ### 7.2 Attribute Size Budget
 
-Modeled size of a CAP-rich incident after externalization, and the bound the reference implementation enforces. The schema can emit 65 attribute keys, about forty on a typical incident. The bound moved from the field to the payload after a 2026-08-16 sweep of 9,604 messages found a per-field cap failing both ways: it shredded a tropical statement that fit at 14,290 bytes, and it could not rescue an air-quality warning that overflowed at 19,084 bytes on 9,535 bytes of text.
+Modeled size of a CAP-rich incident after externalization, and the bound the reference implementation enforces. The schema can emit 50 attribute keys, about forty on a typical incident. The bound moved from the field to the payload after a 2026-08-16 sweep of 9,604 messages found a per-field cap failing both ways: it shredded a tropical statement that fit at 14,290 bytes, and it could not rescue an air-quality warning that overflowed at 19,084 bytes on 9,535 bytes of text.
 
 | Field group | Typical bytes | Modeled cap |
 | :---------- | ------------: | ----------: |

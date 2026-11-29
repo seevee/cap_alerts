@@ -6,7 +6,7 @@
 | Source | NAAD GeoRSS (ECCC provider) and BBK / NINA `warnings/{id}.json` |
 | Sample | one live NAAD feed sample, one MoWaS document captured 2026-09-04 |
 | Observed | 2026-07-22 (NAAD), 2026-09-04 (BBK fixture) |
-| Reproduce | `tests/fixtures/bbk_warning_mowas.json`. The NAAD 911 record is in `naad-probe-2026-07-22.jsonl`, the rest of the sample is a one-time capture |
+| Reproduce | `tests/fixtures/bbk_warning_mowas.json`. The NAAD 911 record is in `data/naad-probe-2026-07-22.jsonl`, the rest of the sample is a one-time capture |
 
 One NAAD sample, ingested through the ECCC provider with no hazard-specific
 code (notes §4.1):
@@ -21,7 +21,7 @@ code (notes §4.1):
 All `status=Actual`, `scope=Public`. The 911 record also appears in the
 committed probe log, where the legacy host carried it and alertready did not:
 
-| Field in `naad-probe-2026-07-22.jsonl` | Value |
+| Field in `data/naad-probe-2026-07-22.jsonl` | Value |
 | :-- | :-- |
 | `title` | `911 Service Disruption` |
 | `event` | `911 Service Inoperative` |

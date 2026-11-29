@@ -106,7 +106,7 @@ Each coordinator callback computes full `to_add` / `to_remove` sets from `set(co
 
 ### Restart grace
 
-Registry entries hydrated at startup are seeded into a `_grace_ids` set. On the first sync, any grace ID not yet present in `coordinator.data` is exempted from removal. After that first sync, `_grace_ids` is cleared unconditionally — on the next poll, any still-absent alert is removed through the normal path. This tolerates the RFC §2.5 scenario where HA restarts in the window between an upstream cancellation and the coordinator observing it, at a cost of up to one extra `scan_interval` of lingering entities in genuinely-cleared cases.
+Registry entries hydrated at startup stay until the store settles them. Each sync passes `coordinator.boot_pending_ids`, the ids known before the restart that no fetch has settled yet, to `_classify_sync`, which exempts them from removal. Settling takes a second fetch, not a second update: a stream rebuild a minute after boot can't recover what the seed backfill missed (#252). Before any fetch has landed the sync returns without removing anything, since at boot the platform loads before the first one (#404). This tolerates the RFC §2.5 scenario where HA restarts in the window between an upstream cancellation and the coordinator observing it, at a cost of up to one extra `scan_interval` of lingering entities in genuinely-cleared cases.
 
 ### First fetch at boot (issue #404)
 
@@ -188,7 +188,7 @@ CAP canonical values: `extreme`, `severe`, `moderate`, `minor`, `unknown`. Dispa
 Providers used to filter `msgType=Cancel` themselves. That's a semantic decision, not a fetch decision — it belongs in the normalization layer. The pipeline is:
 
 ```
-fetch → normalize (sets phase) → filter_active_alerts (drops Cancel/expired) → store.process
+fetch → normalize (sets phase) → store.process (drops Cancel/expired, then diffs)
 ```
 
 Different providers express cancellation differently (NWS: VTEC `CAN` + `msgType=Cancel`; WMO: `msgType=Cancel` plus revision-chain resolution via CAP `<references>`; MeteoAlarm: status/absence from the country feed). ECCC is the exception that proves the rule: it does **not** signal termination through `msgType` at all — an ended alert keeps `msgType=Update` and marks the area group `ended`/`cancelled`/`transitioned_out` in the `Alert_Location_Status` CAP parameter (see *ECCC — NAAD Atom mapping → Lifecycle*). The provider reads that into `CAPAlert.lifecycle_status`, which `_compute_phase` maps to `cancel` when `expires` is still in the future and `expired` once it has passed (issue #95) — an announced early end must not be reported as a run to completion, which is the same distinction `store._infer_terminal_phase` already draws for an alert that vanishes silently. Normalization maps all of these to a terminal `phase`, and filtering happens once — not N times in each provider.
@@ -366,7 +366,7 @@ Design points:
 ### Error contract
 
 - `ProviderError` (`providers/__init__.py`) for transient errors (network, 5xx, parse issues). The coordinator translates it to `UpdateFailed` in one place, message untouched; HA handles retry. No provider imports `UpdateFailed` (pinned by `tests/test_neutral_layer.py`).
-- `ConfigEntryError` for permanent misconfig (invalid zone, unknown province).
+- Permanent misconfiguration (invalid zone, unknown province) is refused in the config flow by the provider's `async_validate_config`. Nothing raises `ConfigEntryError`.
 
 ---
 
@@ -498,9 +498,9 @@ The mapped `<info>` is the region-matching block, preferring a non-terminal one 
 
 **Client** (`providers/naad_stream.py`, `NAADStreamClient`): a standalone TLS client owning only the transport. The wire is a continuous byte stream of concatenated CAP-CP documents (XML declaration + `<alert>…</alert>`); the client reassembles complete `<alert>…</alert>` frames (bounded buffer guards a missing close tag), classifies heartbeats (`<sender>` starts `NAADS-Heartbeat`, `<status>System</status>`, emitted ≥ every 60 s), and hands raw alert-doc strings to the ingest (`providers/eccc_ingest.py`) — it parses no alert semantics. A read that returns no bytes within the heartbeat timeout doubles as the liveness watchdog and forces a reconnect; reconnects use bounded exponential backoff with jitter. The TLS connection is created through an injectable `connect` callable so it is unit-testable with a scripted reader. On each *reconnect* (not the first connect) it requests a GeoRSS backfill to recover alerts issued while disconnected.
 
-**Ingest module** (`providers/eccc_ingest.py`, `NAADIngest`): the provider owns ingestion; the coordinator sees documents arriving. `ECCCProvider` implements `StreamingProvider` and builds the ingest for an entry whose options ask for it; the coordinator holds it as a `PushIngest`, starts and stops it, runs its backfill on the resync cadence, and stays the single source of truth for `data`, entity sync, store diffing, and availability. The ingest holds a live `dict[identifier → CAPDoc]` (`_live_docs`) guarded by an `_ingest_lock`, and every ingest rebuilds the `CAPAlert` list from that set through the shared `build_alerts_from_cap_docs` → `IngestHost.async_apply` (normalize → marine filter → geometry → `AlertStore.process`), so stream and poll converge on one pipeline (identical revision-chain resolution, bilingual merge, transition events). Three mutators — a streamed alert doc, a heartbeat (docs `[]`; the rebuild ages out expired alerts with no network I/O), and a backfill — are serialized by the lock. Docs older than 48 h are pruned from the live set (the NAAD feeds carry a rolling 48 h window). The GeoRSS `async_fetch_docs` is the backfill source, so the `_fetch_one_feed` truncation guard still protects it. Unlike `async_fetch` it has no metadata-only fallback: an entry whose CAP body cannot be fetched is simply omitted and picked up on a later backfill, since the live set is cumulative. That is a behaviour difference for GPS/tracker entries, which under polling surface a metadata-only alert from the Atom envelope in that case (province mode fails closed either way, having no SGC code to verify).
+**Ingest module** (`providers/eccc_ingest.py`, `NAADIngest`): the provider owns ingestion; the coordinator sees documents arriving. `ECCCProvider` implements `StreamingProvider` and builds the ingest for an entry whose options ask for it; the coordinator holds it as a `PushIngest`, starts and stops it, runs its backfill on the resync cadence, and stays the single source of truth for `data`, entity sync, store diffing, and availability. The ingest holds a live `dict[identifier → CAPDoc]` (`_live_docs`) guarded by an `_ingest_lock`, and every ingest rebuilds the `CAPAlert` list from that set through the shared `build_alerts_from_cap_docs` → `IngestHost.async_apply` (normalize → marine filter → geometry → `AlertStore.process`), so stream and poll converge on one pipeline (identical revision-chain resolution, bilingual merge, transition events). Three mutators — a streamed alert doc, a heartbeat (docs `[]`; the rebuild ages out expired alerts with no network I/O), and a backfill — are serialized by the lock. Docs older than 48 h are pruned from the live set (the NAAD feeds carry a rolling 48 h window). The GeoRSS `async_fetch_docs` is the backfill source, so the `_download_feed` truncation guard still protects it. Like `async_fetch` since #370, it has no metadata-only fallback: an entry whose CAP body cannot be fetched is simply omitted and picked up on a later backfill, since the live set is cumulative.
 
-`last_update_success_time` is stamped only by the fetch-backed paths (the poll and either backfill), not inside `_apply`, so heartbeat rebuilds do not advance it. It reports when data was last fetched and feeds diagnostics. The "Last updated" sensor reports `last_change_time` instead (issue #323): stamped inside `_apply` on any path whose reconciliation fired or parked an incident event (the store's `transitions` count), so a heartbeat rebuild that issues or ends an alert advances it and a poll that changes nothing does not. The sensor is a `RestoreSensor` and seeds the coordinator from its saved state at boot, since the store starts empty.
+`last_update_success_time` is stamped only by the fetch-backed paths (the poll and either backfill), not inside `async_apply`, so heartbeat rebuilds do not advance it. It reports when data was last fetched and feeds diagnostics. The "Last updated" sensor reports `last_change_time` instead (issue #323): stamped inside `async_apply` on any path whose reconciliation fired or parked an incident event (the store's `transitions` count), so a heartbeat rebuild that issues or ends an alert advances it and a poll that changes nothing does not. The sensor is a `RestoreSensor` and seeds the coordinator from its saved state at boot, since the store starts empty.
 
 **What enters the live set**: the socket carries every alert in Canada, so streamed docs are screened by `doc_matches_region` (`_admit`) *before* insertion — otherwise the set, and the rebuild it feeds on every stream event, would be sized by national volume rather than by the configured region. A doc that fails the region test is still kept when it references an identifier already tracked, so an update or cancellation can supersede an alert we hold even if its revised geometry no longer covers the user. Documents the status rule refuses (see *Message status*) are dropped in `build_alerts_from_cap_docs` — the GeoRSS path screens status on the Atom envelope before fetching a body, so the rule lives on the shared path where both sources hit it — and `_admit` applies `admits_doc` up front as well, because the references escape bypasses `doc_matches_region` entirely and a heartbeat's `<references>` lists recent alert OIDs. Heartbeats are `System`, which no option admits.
 
@@ -519,13 +519,26 @@ The mapped `<info>` is the region-matching block, preferring a non-terminal one 
 ## MeteoAlarm — CAP JSON mapping
 
 **API**: per-country aggregate JSON at
-`https://feeds.meteoalarm.org/api/v1/warnings/feeds-{country-slug}` plus a
-companion region index at
-`https://feeds.meteoalarm.org/api/v1/regions/feeds-{country-slug}` (one
-pair per ISO 3166-1 alpha-2 code, slug table in
-`const.py::METEOALARM_COUNTRY_SLUGS`). Currently ~37 European member
-services covered by the EUMETNET aggregator. One config entry per
+`https://feeds.meteoalarm.org/api/v1/warnings/feeds-{country-slug}` (one per
+ISO 3166-1 alpha-2 code, slug table in `const.py::METEOALARM_COUNTRY_SLUGS`,
+38 countries on the EUMETNET aggregator). There is no region endpoint,
+`.../regions/feeds-{country-slug}` is 404 for every country, so regions are
+read off the warnings feed (see *Region picker* below). One config entry per
 country; users who want multiple countries add multiple entries.
+
+**Unchanged feeds are not downloaded again (issue #446)**: the host sends no
+`ETag` or `Last-Modified` and ignores `Accept-Encoding`, so a conditional GET
+has nothing to work with. It does answer `HEAD` with an honest
+`Content-Length`, and the body is byte-stable between changes: over 24 h at a
+10-minute cadence (2026-11-11, all 38 countries) 160 of 5,361 consecutive
+pairs differed, every one of them in length. So a poll asks `HEAD` first and
+downloads only when the length differs from the body it kept, with a full
+download every 3 h (`METEOALARM_FULL_REFRESH`) for the case that sample did
+not contain. A `HEAD` that takes longer than `METEOALARM_HEAD_TIMEOUT` is
+abandoned and the poll downloads. The body is kept per country and shared by
+every entry on the session, as raw bytes (Germany's is about 10 MB), and
+parsed again each poll, because what a warning becomes depends on the clock
+and on the entry.
 
 **Feed shape**: the warnings endpoint returns
 `{"warnings": [{"alert": {...}, "uuid": "..."}, ...]}` where each `alert`
@@ -672,7 +685,7 @@ The pipeline that collapses a run of messages into a single alert, keyed
 *without* the window component, is **one implementation** shared by both
 senders. Only the predicate deciding which consecutive messages are one episode
 differs, and that predicate is the declared field of a
-`conventions.EpisodeDialect`:
+`meteoalarm_conventions.EpisodeDialect`:
 
 - **Region-picker mode explodes first**, into one alert per configured region, so
   the episode key is `(sender, phenomenon, one region)`. This is what makes it
@@ -778,7 +791,8 @@ other MeteoAlarm authorities, whose degenerate windows are left alone.
 
 **Where the dialects live** (issues #88, #98): all four MeteoFrance rules above —
 identity, the marker drop, the region explode, the episode merge — are declared
-by the `meteoalarm/vigilance@meteo.fr` entry in `conventions.py`, not branched on
+by the `meteoalarm/vigilance@meteo.fr` entry in
+`providers/meteoalarm_conventions.py`, not branched on
 in the provider. Identity and the marker drop are per-alert callables
 (`identity`, `keep`); the two that are list-shaped are `PipelineStage` entries
 bound to the `explode` and `merge` slots. The provider owns the order and runs
@@ -920,7 +934,8 @@ read once.
 (26 of 120 folders list anything, the largest 50; of 278 bodies read on
 2026-10-10, 263 were expired and 17 were `status=Test`), and neither it nor
 the national feeds carry `cap:` extensions, so the envelope pre-filter below
-cannot run there. `_doc_is_live` drops non-`Actual` and expired bodies after
+cannot run there. `_doc_is_live` drops bodies the status rule refuses (*Message status*) and
+expired ones after
 parsing on every path, because a first-sight terminal alert fires
 `incident_removed` outside boot (`store.py`) and the mirror path never handed
 those over. Fail-open on a missing or unparseable `<expires>`.
@@ -1055,7 +1070,7 @@ language order — of the 110 sources sampled on 2026-08-03, 46 carried more tha
 one `<info>` block and 25 of those led with a non-English one. The source-ID's
 trailing segment is *not* a language: `at-zamg-en` leads with `de-DE`,
 `ch-meteoswiss-de` leads with `en`, 17 IDs end in `-xx`, one ends in `-marine`,
-and 15 of the 110 disagree with their body's first block. `_select_info`
+and 15 of the 110 disagree with their body's first block. `select_info`
 therefore matches the `language` option (or `hass.config.language`, passed
 verbatim so `en-GB`/`en-US` and `pt-PT`/`pt-BR` stay distinct) against each
 block's `<language>`: casefolded exact, then BCP 47 primary subtag, then any
@@ -1173,7 +1188,11 @@ supersession turns the hop into `incident_updated`; `resolve_chain_leaves`
 still runs within a poll as insurance. MoWaS documents publish **no
 `expires`** (and no `onset`), so under the default absence policy they end
 when the index withdraws them, which is the feed's contract. DWD documents
-carry `expires` and are retained until it when the index blinks.
+carry `expires` and are retained until it when the index blinks. A MoWaS
+warning is not: in GPS and tracker scopes one failed channel index reads as
+that channel's warnings withdrawn, so they end and are created again when the
+index answers (#453). A district scope reads one dashboard URL and fails the
+poll instead.
 
 **Withdrawal before the index catches up.** A withdrawn MoWaS warning stays
 listed for hours while its document URL 302s into `archive/` (#295), so the
@@ -1458,7 +1477,7 @@ Holds the previous poll's alerts in memory and diffs incoming alerts to detect n
 
 ### Design notes
 
-- **In-memory, seeded at boot from the registry and the restore file** (issues #250, #350). The store itself persists nothing, so after a restart `_previous` is empty. Two things survive. The entity registry holds the alert ids under the entry's unique_id prefix, exactly the set known before the boot; the coordinator reads them (`known_alert_entities`) and hands them to the store at construction (the sensor platform hydrates the same set, but only after the first refresh has run). And `restore.AlertRestoreStore` holds one `.storage/cap_alerts.<entry_id>` file per entry with, per live alert, `store.RECORD_FIELDS`: `identifier`, `sender`, `event`, `area_desc`, `severity_normalized`, `phase`, `expires`. Not the content (RFC §2.5 argues against persisting it; #281 and #289 are the record of that larger option) and not `RestoreEntity` (core holds a removed entity for seven days and rewrites the whole file per dump, `docs/evidence/restoreentity-keeps-a-removed-alert-for-seven-days.md`). The coordinator loads the file before the first refresh (`async_restore`) and `store.restore` seeds `_previous` with those fields (skipping a record with no `identifier`, which only ECCC's pre-#370 metadata-only stand-in ever had), marked `stale`, so the first reconciliation runs the steady-state rules on them: silent while live, `incident_updated` on a kept field that moved (the diff is limited to the kept fields until a live sighting replaces the record), the absence rule when missing, and a removal that carries the real severity and area. The file is written when a reconciliation fired or parked an event (the same transition count the last-updated sensor reads) with a ten-second coalescing delay, and once at unload and at `EVENT_HOMEASSISTANT_STOP` so `confirmed_at` is the last reconciliation; it carries the scope key, so a scope that changed across the restart suspends retention on the first cycle. An id with no record, which is the first boot after the upgrade or a lost file, keeps the registry path: a known id still live fires nothing, an id not in the registry fires `incident_created`, and a known id still absent on the second reconciliation, when the sensor's grace window drops the entity, fires `incident_removed` carrying only what the registry kept, the id and the entity's name: `phase: cancel`, `severity: unknown`, no `area_desc`, no `removal_reason`.
+- **In-memory, seeded at boot from the registry and the restore file** (issues #250, #350). The store itself persists nothing, so after a restart `_previous` is empty. Two things survive. The entity registry holds the alert ids under the entry's unique_id prefix, exactly the set known before the boot; the coordinator reads them (`known_alert_entities`) and hands them to the store at construction (the sensor platform hydrates the same set when it loads, which at boot is before the first fetch, #404). And `restore.AlertRestoreStore` holds one `.storage/cap_alerts.<entry_id>` file per entry with, per live alert, `store.RECORD_FIELDS`: `identifier`, `sender`, `event`, `area_desc`, `severity_normalized`, `phase`, `expires`. Not the content (RFC §2.5 argues against persisting it; #281 and #289 are the record of that larger option) and not `RestoreEntity` (core holds a removed entity for seven days and rewrites the whole file per dump, `docs/evidence/restoreentity-keeps-a-removed-alert-for-seven-days.md`). The coordinator loads the file before the first refresh (`async_restore`) and `store.restore` seeds `_previous` with those fields (skipping a record with no `identifier`, which only ECCC's pre-#370 metadata-only stand-in ever had), marked `stale`, so the first reconciliation runs the steady-state rules on them: silent while live, `incident_updated` on a kept field that moved (the diff is limited to the kept fields until a live sighting replaces the record), the absence rule when missing, and a removal that carries the real severity and area. The file is written when a reconciliation fired or parked an event (the same transition count the last-updated sensor reads) with a ten-second coalescing delay, and once at unload and at `EVENT_HOMEASSISTANT_STOP` so `confirmed_at` is the last reconciliation; it carries the scope key, so a scope that changed across the restart suspends retention on the first cycle. An id with no record, which is the first boot after the upgrade or a lost file, keeps the registry path: a known id still live fires nothing, an id not in the registry fires `incident_created`, and a known id still absent on the second reconciliation, when the sensor's grace window drops the entity, fires `incident_removed` carrying only what the registry kept, the id and the entity's name: `phase: cancel`, `severity: unknown`, no `area_desc`, no `removal_reason`.
 - **Events are lightweight.** Payload contains only the RFC §2.3 schema plus two project extensions (`entry_id`, `area_desc`). Automations that need full details read the entity attributes — avoids duplicating the CAP payload on the bus. See [`events.md`](events.md) for the full schema.
 - **Runs after normalization.** `phase` must be set before diffing.
 - **Events carry the cycle's context** (issue #310). The `fire` callable the coordinator supplies stamps each event with the `Context` it minted for the reconciliation, the same one the one write Activity shows is made under, the last-updated sensor's, so Activity's "What happened" line can resolve the last-updated change to the event that caused it. Logbook attributes a row to the first row it saw with that context, hidden rows included, and listeners run in no promised order, so a write it hides (the count sensor's, the alert entities'; both are continuous sensors to logbook) takes no context, or it could be the origin a visible row is traced to. The deferred `incident_created` is the exception: it fires after the cycle's writes, so it would otherwise be read as *caused by* one of them, and it goes out under a context of its own, naming the user's context as parent when a refresh button press asked for the cycle. The store knows none of this; `_async_fire_event` on the coordinator decides from whether the cycle's listeners have run. The rows themselves come from `logbook.py`, which describes the three events for the logbook platform. See [`events.md`](events.md#activity-and-the-logbook-issue-310).
@@ -1569,7 +1588,7 @@ So the listener reloads when entry **data** changed (compared against the
 snapshot the coordinator was built from, `entry_data_changed`) or when the
 streaming toggle flipped, and otherwise applies options in place. Anything read
 once at construction — provider, location, source id, stream wiring — belongs in
-the first category; anything read per-poll in `_apply`, such as
+the first category; anything read per-poll in `async_apply`, such as
 `exclude_marine` and `geocode_prefixes`, belongs in the second. A test asserts
 `async_update_reload_and_abort` appears nowhere in the flow modules, since
 reintroducing it would break every reconfigure flow on HA 2026.12.
@@ -1735,7 +1754,7 @@ The integration implements the `IncidentEntity` contract from `rfc.md` §2.1 to 
 
 ### Phase vocabulary
 
-`phase` attribute values are **lowercase**: `new`, `update`, `cancel`, `expired`. `expired` is computed in `normalize.py` by comparing the `expires` timestamp against the current time; cancelled and expired alerts are dropped by `filter_active_alerts`. Automations that string-matched the previous title-case (`"New"` / `"Update"` / `"Cancel"`) must be updated.
+`phase` attribute values are **lowercase**: `new`, `update`, `cancel`, `expired`. `expired` is computed in `normalize.py` by comparing the `expires` timestamp against the current time; cancelled and expired alerts are dropped inside `store.process`. Automations that string-matched the previous title-case (`"New"` / `"Update"` / `"Cancel"`) must be updated.
 
 ### Icon policy
 
@@ -1783,7 +1802,8 @@ neither exit, so those alerts terminate on absence.
 One known limitation: a MeteoFrance warning lifted early via a green marker is
 retained stale until its day-end expiry, because the marker is dropped by the
 `keep` hook before the store can read it as a signal — see
-`meteofrance_is_live_warning` in `conventions.py` for why it cannot be
+`meteofrance_is_live_warning` in `providers/meteoalarm_conventions.py` for why
+it cannot be
 forwarded as a terminal record.
 
 NWS gets an explicit termination signal instead of relying on that fallback:

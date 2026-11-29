@@ -15,14 +15,14 @@
 | Bounding-box pre-filter before any body fetch (Ontario) | ~1,800 candidate bodies → ~7 | not re-measured |
 | Area-group selection and domain filters | region-matching `<info>` block, marine exclusion | same code |
 | Alert entities handed to the platform (BC) | 9 | 2 |
-| Coordinator timeout the stages must fit (`const.py:63`) | 30 s | 30 s, probe finished in 2.0 s |
+| Coordinator timeout the stages must fit (`const.py:94`) | 30 s | 30 s, probe finished in 2.0 s |
 
 The dedup ratio is visible in the committed probe log: across all 179 samples
-in `naad-probe-2026-07-22.jsonl` the legacy host served 207 to 249 entries and
-100 unique CAP ids every time.
+in `data/naad-probe-2026-07-22.jsonl` the legacy host served 207 to 249 entries
+and 100 unique CAP ids every time.
 
 The pre-filter's rationale, from
-`custom_components/cap_alerts/providers/eccc.py` lines 139 to 150:
+`custom_components/cap_alerts/providers/eccc.py` lines 144 to 155:
 
 ```
 # Coarse province/territory bounding boxes for the province-mode envelope

@@ -15,7 +15,7 @@
 | ECCC | `sha256(sender + sent + eventCode + polygon_hash)` | en/fr siblings share those bytes, urgency excluded so revision churn does not split them | `tests/fixtures/eccc_cap_en_new_1.xml`, `eccc_cap_fr_new_1.xml` (synthetic pair) |
 | MeteoAlarm, most senders | `sha256(identifier)` | identifier collisions are distinct concurrent warnings | [#116](https://github.com/seevee/cap_alerts/issues/116) table |
 | MeteoAlarm, MeteoFrance | sender + awareness type + region set + forecast window | identifier embeds the issue timestamp, so each re-issue mints a new one | fixture below, [#37](https://github.com/seevee/cap_alerts/issues/37) |
-| MeteoAlarm, FMI | same content key via a contiguous-window run rule | splits one warning at the window edge. All 23 sampled warnings `2; yellow`, 12 of 23 share one `sent` to the second | `conventions.py`, [#98](https://github.com/seevee/cap_alerts/issues/98) |
+| MeteoAlarm, FMI | same content key via a contiguous-window run rule | splits one warning at the window edge. All 23 sampled warnings `2; yellow`, 12 of 23 share one `sent` to the second | `providers/meteoalarm_conventions.py`, [#98](https://github.com/seevee/cap_alerts/issues/98) |
 | WMO SWIC | `sha256(identifier)` | identifier stable across Update and Cancel | `tests/fixtures/wmo_cap_1.xml` |
 | GDACS | `sha256("{eventtype}:{eventid}")` | identifier is `GDACS_<type>_<eventid>_<episodeid>` and the episode segment increments per re-issue (`GDACS_EQ_1556861_1723786`, then a new episode) | [#116](https://github.com/seevee/cap_alerts/issues/116), 2026-08-08 |
 | BBK / NINA | `sha256(identifier)`, one per revision | each revision names its predecessor in `references`, so chains collapse to the leaf | fixture below |

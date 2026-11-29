@@ -11,10 +11,10 @@ states the contract and links here.
 The last column is the one to read first. **script** means the figure
 re-derives from a command in the repo. **fixture** means a captured document
 under `tests/fixtures/` shows it. **test** means a test in `tests/` pins the
-behavior. **data file** means a committed sample does. **one-time capture**
-means the number was measured once and cannot be re-derived from this repo;
-it is reported with its date and nothing more. A page can mix kinds, and the
-table at its top says which figure is which.
+behavior. **data file** means a committed sample under [`data/`](data/) does.
+**one-time capture** means the number was measured once and cannot be
+re-derived from this repo; it is reported with its date and nothing more. A
+page can mix kinds, and the table at its top says which figure is which.
 
 | RFC | Finding | Observed | Reproduces from |
 | :-- | :-- | :-- | :-- |

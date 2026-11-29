@@ -14,3 +14,5 @@ htmlcov/
 # an issue or docs/, not the repo.
 *-probe-*.jsonl
 *.probe.jsonl
+# The exception: a sample an evidence page reproduces from is committed.
+!docs/evidence/data/*.jsonl

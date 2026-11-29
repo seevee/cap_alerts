@@ -274,7 +274,8 @@ reason the integration recognizes. That covers a silent disappearance, a
 plain `msgType=Cancel`, an alert simply reaching its `expires`, and every
 provider that publishes no lifecycle vocabulary at all — today that is
 all of them except ECCC, whose `Alert_Location_Status` parameter supplies
-the tokens (`ended`, `transitioned_out`). Absence means "no signal", never
+the tokens (`ended`, `cancelled`, `transitioned_out`), and TWC, which marks
+a `Tsunami Cancellation` bulletin `cancelled`. Absence means "no signal", never
 "not superseded"; `phase` alone is all that is known in that case.
 
 **Independent of `phase`.** Both values pair with either terminal phase,
@@ -444,8 +445,9 @@ so it fires `incident_ended` only at the `any` threshold; one with a restore
 record (issue #350) carries the real severity and fires at its threshold.
 
 **Events from a boot fire once Home Assistant has started** (issue #361). Core
-arms automation triggers just before `homeassistant_started`, and the first
-fetch runs during setup, well before that. So the coordinator holds what the
+arms automation triggers just before `homeassistant_started`, and at boot the
+first fetch runs as a background task right after setup (#404), usually well
+before that. So the coordinator holds what the
 store fires until then and releases it in order, each event with the context it
 would have had. A removal's entity stays registered until its event has fired,
 since a device, area or label target only matches an entity it still tracks. An

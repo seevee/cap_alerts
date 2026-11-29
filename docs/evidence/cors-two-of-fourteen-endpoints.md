@@ -3,7 +3,7 @@
 | | |
 | :-- | :-- |
 | Supports | RFC §3.8 |
-| Source | Every endpoint the reference implementation ingests, fetched with an `Origin: https://example.org` request header |
+| Source | Every endpoint the reference implementation ingested on the dates below, fetched with an `Origin: https://example.org` request header |
 | Sample | 14 endpoints across 11 authorities, one GET each |
 | Observed | 2026-08-08 (first seven rows), 2026-10-03 (GDACS, BBK and Australian rows) |
 | Reproduce | `for u in <urls>; do echo "$u"; curl -s -o /dev/null -m 20 -H "Origin: https://example.org" -D - "$u" \| grep -i -E "^HTTP/\|access-control-allow-origin"; done` |
