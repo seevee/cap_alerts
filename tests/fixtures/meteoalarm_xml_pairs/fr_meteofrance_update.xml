@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.250.0.FR.20261129160016.360027</identifier>
+  <sender>vigilance@meteo.fr</sender>
+  <sent>2026-11-29T16:00:16+01:00</sent>
+  <status>Actual</status>
+  <msgType>Update</msgType>
+  <scope>Public</scope>
+  <references>vigilance@meteo.fr,2.49.0.0.250.0.FR.20261129060019.154027,2026-11-29T06:00:19+01:00</references>
+  <info>
+    <language>fr-FR</language>
+    <category>Met</category>
+    <event>Vigilance jaune grand-froid</event>
+    <responseType>AllClear</responseType>
+    <urgency>Future</urgency>
+    <severity>Minor</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T16:00:00+01:00</effective>
+    <onset>2026-11-29T16:00:07+01:00</onset>
+    <expires>2026-11-29T16:00:00+01:00</expires>
+    <senderName>METEO-FRANCE</senderName>
+    <headline>Vigilance jaune grand-froid</headline>
+    <description>Des phénomènes habituels dans la région mais occasionnellement et localement dangereux sont prévus (exemple : mistral, orage d'été, montée des eaux, fortes vagues submergeant le littoral).</description>
+    <instruction>Soyez attentifs si vous pratiquez des activités sensibles au risque météorologique ou à proximité d'un rivage ou d'un cours d'eau. Tenez-vous au courant de l'évolution de la situation.</instruction>
+    <web>https://vigilance.meteofrance.fr/</web>
+    <contact>METEO-FRANCE</contact>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>1; green; Minor</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>6; low-temperature</value>
+    </parameter>
+  </info>
+  <info>
+    <language>en-GB</language>
+    <category>Met</category>
+    <event>Moderate low-temperature warning</event>
+    <responseType>AllClear</responseType>
+    <urgency>Future</urgency>
+    <severity>Minor</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T16:00:00+01:00</effective>
+    <onset>2026-11-29T16:00:07+01:00</onset>
+    <expires>2026-11-29T16:00:00+01:00</expires>
+    <senderName>METEO-FRANCE</senderName>
+    <headline>Moderate low-temperature warning</headline>
+    <description>Moderate damages may occur, especially in vulnerable or in exposed areas and to people who carry out weather-related activities.</description>
+    <instruction>Be careful, keep informed of the latest weather forecast.</instruction>
+    <web>https://vigilance.meteofrance.fr/</web>
+    <contact>METEO-FRANCE</contact>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>1; green; Minor</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>6; low-temperature</value>
+    </parameter>
+  </info>
+</alert>

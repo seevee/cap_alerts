@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.300.0.GR.261129165300.200000016</identifier>
+  <sender>emk@hnms.gr</sender>
+  <sent>2026-11-29T16:53:00+00:00</sent>
+  <status>Actual</status>
+  <msgType>Update</msgType>
+  <scope>Public</scope>
+  <references>emk@hnms.gr,2.49.0.0.300.0.GR.261129041000.100000016,2026-11-29T04:10:00+00:00</references>
+  <info>
+    <language>en-GB</language>
+    <category>Met</category>
+    <event>Extreme Wind warning</event>
+    <responseType>None</responseType>
+    <urgency>Expected</urgency>
+    <severity>Extreme</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T16:53:00+00:00</effective>
+    <onset>2026-11-29T21:59:00+00:00</onset>
+    <expires>2026-11-30T22:00:00+00:00</expires>
+    <senderName>Hnms Forecaster</senderName>
+    <headline>Red Wind warning for Kriti</headline>
+    <description>Locally storm winds 10 beaufort.&#xD;
+TAKE ACTION to protect yourself. Risk to personal safety from uprooted trees and flying debris. Widespread structural damage, road closures and power outages are expected</description>
+    <web>https://www.emy.gr</web>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>1; Wind</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>4; Red; Extreme</value>
+    </parameter>
+    <area>
+      <areaDesc>Kriti</areaDesc>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>GR016</value>
+      </geocode>
+    </area>
+  </info>
+  <info>
+    <language>el-GR</language>
+    <category>Met</category>
+    <event>Προειδοποίηση για άνεμο</event>
+    <responseType>None</responseType>
+    <urgency>Expected</urgency>
+    <severity>Extreme</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-29T16:53:00+00:00</effective>
+    <onset>2026-11-29T21:59:00+00:00</onset>
+    <expires>2026-11-30T22:00:00+00:00</expires>
+    <senderName>Hnms Forecaster</senderName>
+    <headline>Κόκκινη προειδοποίηση για Κρήτη</headline>
+    <description>Συνθήκες θύελλας. Κατά τόπους άνεμοι έντασης 10 μποφόρ. &#xD;
+ΠΑΡΤΕ ΜΕΤΡΑ για να προστατεύσετε τον εαυτό σας. Κίνδυνος για την προσωπική σας ασφάλεια από ξεριζωμένα δέντρα και παρασυρόμενα αντικείμενα. Αναμένονται εκτεταμένες ζημιές, κλείσιμο δρόμων και διακοπή στην ηλεκτροδότηση</description>
+    <web>https://www.emy.gr</web>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>1; Wind</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>4; Red; Extreme</value>
+    </parameter>
+    <area>
+      <areaDesc>Κρήτη</areaDesc>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>GR016</value>
+      </geocode>
+    </area>
+  </info>
+</alert>

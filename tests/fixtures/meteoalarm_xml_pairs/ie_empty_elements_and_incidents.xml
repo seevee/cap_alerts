@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<?xml-stylesheet type="text/xsl" href="https://cap.met.ie/cap-en-style.xsl"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.1.372.0.261126053746.df04401c-ca06-4d68-a7ca-7bdd45a92cb2</identifier>
+  <sender>forecasts@met.ie</sender>
+  <sent>2026-11-26T05:37:46+00:00</sent>
+  <status>Actual</status>
+  <msgType>Update</msgType>
+  <scope>Public</scope>
+  <incidents/>
+  <references>forecasts@met.ie,2.49.0.1.372.0.261125072748.15f5c6a9-cc63-4c33-9143-1ce27be1283c,2026-11-25T07:27:48+00:00</references>
+  <info>
+    <language>en-GB</language>
+    <category>Met</category>
+    <event>Yellow Gale</event>
+    <responseType>Monitor</responseType>
+    <urgency>Future</urgency>
+    <severity>Moderate</severity>
+    <certainty>Likely</certainty>
+    <effective>2026-11-25T07:27:48+00:00</effective>
+    <onset>2026-11-26T08:00:00+00:00</onset>
+    <expires>2026-11-26T23:59:00+00:00</expires>
+    <senderName>Met Éireann</senderName>
+    <headline>Status Yellow - Marine Gale warning from Loop Head to Rossan Point to Belfast Lough</headline>
+    <description>Southerly winds will reach gale force 8 at times.</description>
+    <instruction/>
+    <web>https://www.met.ie/warnings</web>
+    <contact>forecasts@met.ie</contact>
+    <parameter>
+      <valueName>awareness_type</valueName>
+      <value>1; Wind</value>
+    </parameter>
+    <parameter>
+      <valueName>awareness_level</valueName>
+      <value>2; yellow; Moderate</value>
+    </parameter>
+    <area>
+      <areaDesc>From Loop Head to Rossan Point to Belfast Lough</areaDesc>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI822</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI806</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI819</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI820</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI821</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI805</value>
+      </geocode>
+      <geocode>
+        <valueName>EMMA_ID</valueName>
+        <value>EI818</value>
+      </geocode>
+    </area>
+  </info>
+</alert>

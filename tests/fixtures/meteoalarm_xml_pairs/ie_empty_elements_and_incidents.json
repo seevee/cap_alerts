@@ -1,0 +1,81 @@
+{
+ "alert": {
+  "identifier": "2.49.0.1.372.0.261126053746.df04401c-ca06-4d68-a7ca-7bdd45a92cb2",
+  "incidents": "Update",
+  "info": [
+   {
+    "area": [
+     {
+      "areaDesc": "From Loop Head to Rossan Point to Belfast Lough",
+      "geocode": [
+       {
+        "value": "EI822",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI806",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI819",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI820",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI821",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI805",
+        "valueName": "EMMA_ID"
+       },
+       {
+        "value": "EI818",
+        "valueName": "EMMA_ID"
+       }
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "forecasts@met.ie",
+    "description": "Southerly winds will reach gale force 8 at times.",
+    "effective": "2026-11-25T07:27:48+00:00",
+    "event": "Yellow Gale",
+    "expires": "2026-11-26T23:59:00+00:00",
+    "headline": "Status Yellow - Marine Gale warning from Loop Head to Rossan Point to Belfast Lough",
+    "language": "en-GB",
+    "onset": "2026-11-26T08:00:00+00:00",
+    "parameter": [
+     {
+      "value": "1; Wind",
+      "valueName": "awareness_type"
+     },
+     {
+      "value": "2; yellow; Moderate",
+      "valueName": "awareness_level"
+     }
+    ],
+    "responseType": [
+     "Monitor"
+    ],
+    "senderName": "Met Éireann",
+    "severity": "Moderate",
+    "urgency": "Future",
+    "web": "https://www.met.ie/warnings"
+   }
+  ],
+  "msgType": "Update",
+  "references": "forecasts@met.ie,2.49.0.1.372.0.261125072748.15f5c6a9-cc63-4c33-9143-1ce27be1283c,2026-11-25T07:27:48+00:00",
+  "scope": "Public",
+  "sender": "forecasts@met.ie",
+  "sent": "2026-11-26T05:37:46+00:00",
+  "status": "Actual"
+ },
+ "uuid": "0601c31d-5b33-4b02-a09d-61bb9efc0f85"
+}

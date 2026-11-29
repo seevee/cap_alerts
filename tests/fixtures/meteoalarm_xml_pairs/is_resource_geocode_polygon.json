@@ -1,0 +1,137 @@
+{
+ "alert": {
+  "identifier": "2.49.0.0.352.0.IS.261129062951.11229",
+  "incidents": "Update",
+  "info": [
+   {
+    "area": [
+     {
+      "areaDesc": "Vestfirðir",
+      "geocode": [
+       {
+        "value": "IS005",
+        "valueName": "EMMA_ID"
+       }
+      ],
+      "polygon": [
+       "65.81,-24.11 66.06,-23.86 66.3,-23.27 66.56,-23.1 66.52,-22.87 66.47,-22.58 65.99,-22 65.7,-22 65.69,-22.54 65.65,-23.01 65.6,-23.39 65.59,-23.65 65.71,-24.01 65.81,-24.11"
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "forecaster@vedur.is",
+    "description": "Sunnan 15-23 m/s og vindhviður staðbundið yfir 35 m/s. Einnig má búast við snjókomu á fjallvegum með versnandi færð. Varasamt ferðaveður.",
+    "effective": "2026-11-29T06:29:51-00:00",
+    "event": "Veðurviðvörun: Vindur",
+    "eventCode": [
+     {
+      "value": "Wind",
+      "valueName": "alertType"
+     }
+    ],
+    "expires": "2026-11-29T09:00:00-00:00",
+    "headline": "Sunnan hvassviðri eða stormur og hríð á fjallvegum",
+    "instruction": "Fyrir frekar upplýsingar sjá: https://www.vedur.is/vidvaranir",
+    "language": "is-IS",
+    "onset": "2026-11-29T04:00:00-00:00",
+    "parameter": [
+     {
+      "value": "2; yellow; Moderate",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "1; Wind",
+      "valueName": "awareness_type"
+     }
+    ],
+    "resource": [
+     {
+      "digest": "1c8015126336af265ec36ef202e91611f9cfd7a7",
+      "mimeType": "image/png",
+      "resourceDesc": "Icon: Vindur",
+      "size": 17296,
+      "uri": "https://cdn.vedur.is/cap/v1/icons/yellow_wind.png"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "IMO - Meteorologist on duty",
+    "severity": "Moderate",
+    "urgency": "Immediate",
+    "web": "http://www.vedur.is/#spasvaedi=ve"
+   },
+   {
+    "area": [
+     {
+      "areaDesc": "Westfjords",
+      "geocode": [
+       {
+        "value": "IS005",
+        "valueName": "EMMA_ID"
+       }
+      ],
+      "polygon": [
+       "65.81,-24.11 66.06,-23.86 66.3,-23.27 66.56,-23.1 66.52,-22.87 66.47,-22.58 65.99,-22 65.7,-22 65.69,-22.54 65.65,-23.01 65.6,-23.39 65.59,-23.65 65.71,-24.01 65.81,-24.11"
+      ]
+     }
+    ],
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "forecaster@vedur.is",
+    "description": "Southerly 15-23 m/s and windgusts locally over 35 m/s. Snow is also expected on mountain roads with deteriorating driving conditions. Hazardous traveling conditions.",
+    "effective": "2026-11-29T06:29:51-00:00",
+    "event": "Weather Warning: Wind",
+    "eventCode": [
+     {
+      "value": "Wind",
+      "valueName": "alertType"
+     }
+    ],
+    "expires": "2026-11-29T09:00:00-00:00",
+    "headline": "Southerly strong gale and snow on mountain roads",
+    "instruction": "For further information see: https://en.vedur.is/alerts",
+    "language": "en-GB",
+    "onset": "2026-11-29T04:00:00-00:00",
+    "parameter": [
+     {
+      "value": "2; yellow; Moderate",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "1; Wind",
+      "valueName": "awareness_type"
+     }
+    ],
+    "resource": [
+     {
+      "digest": "1c8015126336af265ec36ef202e91611f9cfd7a7",
+      "mimeType": "image/png",
+      "resourceDesc": "Icon: Wind",
+      "size": 17296,
+      "uri": "https://cdn.vedur.is/cap/v1/icons/yellow_wind.png"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "IMO - Meteorologist on duty",
+    "severity": "Moderate",
+    "urgency": "Immediate",
+    "web": "http://en.vedur.is/#forec_area=ve"
+   }
+  ],
+  "msgType": "Update",
+  "references": "forecaster@vedur.is,2.49.0.0.352.0.IS.261128151105.11217,2026-11-28T15:11:05+00:00",
+  "scope": "Public",
+  "sender": "forecaster@vedur.is",
+  "sent": "2026-11-29T06:29:51-00:00",
+  "status": "Actual"
+ },
+ "uuid": "c585970c-46e2-474e-bd06-f823dd685e24"
+}

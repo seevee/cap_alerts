@@ -1,0 +1,79 @@
+{
+ "alert": {
+  "identifier": "2.49.0.0.250.0.FR.20261129160016.360027",
+  "incidents": "Update",
+  "info": [
+   {
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "METEO-FRANCE",
+    "description": "Des phénomènes habituels dans la région mais occasionnellement et localement dangereux sont prévus (exemple : mistral, orage d'été, montée des eaux, fortes vagues submergeant le littoral).",
+    "effective": "2026-11-29T16:00:00+01:00",
+    "event": "Vigilance jaune grand-froid",
+    "expires": "2026-11-29T16:00:00+01:00",
+    "headline": "Vigilance jaune grand-froid",
+    "instruction": "Soyez attentifs si vous pratiquez des activités sensibles au risque météorologique ou à proximité d'un rivage ou d'un cours d'eau. Tenez-vous au courant de l'évolution de la situation.",
+    "language": "fr-FR",
+    "onset": "2026-11-29T16:00:07+01:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "6; low-temperature",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "METEO-FRANCE",
+    "severity": "Minor",
+    "urgency": "Future",
+    "web": "https://vigilance.meteofrance.fr/"
+   },
+   {
+    "category": [
+     "Met"
+    ],
+    "certainty": "Likely",
+    "contact": "METEO-FRANCE",
+    "description": "Moderate damages may occur, especially in vulnerable or in exposed areas and to people who carry out weather-related activities.",
+    "effective": "2026-11-29T16:00:00+01:00",
+    "event": "Moderate low-temperature warning",
+    "expires": "2026-11-29T16:00:00+01:00",
+    "headline": "Moderate low-temperature warning",
+    "instruction": "Be careful, keep informed of the latest weather forecast.",
+    "language": "en-GB",
+    "onset": "2026-11-29T16:00:07+01:00",
+    "parameter": [
+     {
+      "value": "1; green; Minor",
+      "valueName": "awareness_level"
+     },
+     {
+      "value": "6; low-temperature",
+      "valueName": "awareness_type"
+     }
+    ],
+    "responseType": [
+     "AllClear"
+    ],
+    "senderName": "METEO-FRANCE",
+    "severity": "Minor",
+    "urgency": "Future",
+    "web": "https://vigilance.meteofrance.fr/"
+   }
+  ],
+  "msgType": "Update",
+  "references": "vigilance@meteo.fr,2.49.0.0.250.0.FR.20261129060019.154027,2026-11-29T06:00:19+01:00",
+  "scope": "Public",
+  "sender": "vigilance@meteo.fr",
+  "sent": "2026-11-29T16:00:16+01:00",
+  "status": "Actual"
+ },
+ "uuid": "097ea23a-d64b-410a-b9be-1d4d391c2021"
+}
