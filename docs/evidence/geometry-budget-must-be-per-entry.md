@@ -31,7 +31,7 @@ Fetch behavior of the same files, from the `gdacs.py` comment block:
 | Fetches lost at the 10 s content-cache default | 7 of 28 across four runs | `gdacs.py:132` |
 
 ```python
-# custom_components/cap_alerts/geometry_store.py:32
+# custom_components/cap_alerts/geometry_store.py:39
 MAX_BYTES = 5_000_000
 
 # custom_components/cap_alerts/providers/gdacs.py:136

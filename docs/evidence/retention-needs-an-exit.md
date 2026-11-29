@@ -20,21 +20,22 @@ else:                                     terminate (cancel)
 ```
 
 What each shipped source can do, from
-`custom_components/cap_alerts/conventions.py` (`CONVENTIONS`, lines 1224 to
-1296) and the provider docstrings:
+each provider's row in `custom_components/cap_alerts/providers/*_conventions.py`
+and the provider docstrings:
 
 | Source | Publishes `expires` | Terminal vocabulary | Termination lookup | How an absent alert ends |
 | :-- | :-- | :-- | :-- | :-- |
-| NWS | yes, 0 of 629 messages missing (#122) | CAP `msgType=Cancel` via the lookup | yes, `discovers_terminations=True` (conventions.py:1224) | at `expires`, or in the cycle the cancel lookup returns it |
-| ECCC | yes, 0 of 144 blocks missing (#122) | `ended`, `cancelled`, `transitioned_out` (conventions.py:115) | no | at `expires`, or on a terminal `Alert_Location_Status` |
-| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (conventions.py:1237) | no | at `expires` |
-| WMO | 20 of 510 blocks missing, 100% on Macao and Curaçao (#122) | none (conventions.py:1259) | no | at `expires` when published, otherwise on absence (last branch) |
-| GDACS | never (providers/gdacs.py:29) | none (conventions.py:1269) | no | on absence (last branch) |
-| BBK / NINA | DWD relay yes, MoWaS none (providers/bbk.py:38) | none (conventions.py:1277) | no | DWD at `expires`, MoWaS on absence (last branch), which the provider brings forward when the document 302s into `archive/` (providers/bbk.py:45) |
-| Australian states | blanked, feed value is a regeneration TTL (providers/au.py:29) | none (conventions.py:1288) | no | on absence (last branch) |
+| NWS | yes, 0 of 629 messages missing (#122) | CAP `msgType=Cancel` via the lookup | yes, `discovers_terminations=True` (nws_conventions.py:290) | at `expires`, or in the cycle the cancel lookup returns it |
+| ECCC | yes, 0 of 144 blocks missing (#122) | `ended`, `cancelled`, `transitioned_out` (eccc_conventions.py:32) | no | at `expires`, or on a terminal `Alert_Location_Status` |
+| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (meteoalarm_conventions.py:734) | no | at `expires` |
+| WMO | 20 of 510 blocks missing, 100% on Macao and Curaçao (#122) | none (wmo_conventions.py:32) | no | at `expires` when published, otherwise on absence (last branch) |
+| GDACS | never (providers/gdacs.py:29) | none (gdacs_conventions.py:46) | no | on absence (last branch) |
+| BBK / NINA | DWD relay yes, MoWaS none (providers/bbk.py:38) | none (bbk_conventions.py:134) | no | DWD at `expires`, MoWaS on absence (last branch), which the provider brings forward when the document 302s into `archive/` (providers/bbk.py:45) |
+| Australian states | blanked, feed value is a regeneration TTL (providers/au.py:29) | none (au_conventions.py:134) | no | on absence (last branch) |
+| GeoSphere Austria | yes, the warning's `end` (providers/geosphere.py:245) | none (geosphere_conventions.py:40) | no | at `expires` |
+| U.S. Tsunami Warning Centers | yes, 1 to 2.5 h out (providers/twc.py:35) | `cancelled` (twc_conventions.py:27) | no | at `expires`, or on a `Tsunami Cancellation` bulletin |
 
-No row sets `absence_policy=ABSENCE_ENDS` (conventions.py:1114, default at
-1182).
+No row sets `absence_policy=ABSENCE_ENDS` (default at conventions.py:281).
 
 | WMO authority (#122 sample) | `<info>` blocks | No `<expires>` |
 | :-- | --: | --: |

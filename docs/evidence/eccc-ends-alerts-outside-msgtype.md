@@ -6,7 +6,7 @@
 | Source | NAAD GeoRSS index (`rss.naad-adna.pelmorex.com`) and the CAP bodies it links |
 | Sample | 211 Atom entries, 100 unique CAP documents, 92 `status=Actual`, one national snapshot |
 | Observed | 2026-07-22 |
-| Reproduce | `tests/fixtures/eccc_cap_cam_4258489601_update.xml` (verbatim capture). Entry-to-document ratio: `naad-probe-2026-07-22.jsonl`. The status counts are a one-time capture, no snapshot committed |
+| Reproduce | `tests/fixtures/eccc_cap_cam_4258489601_update.xml` (verbatim capture). Entry-to-document ratio: `data/naad-probe-2026-07-22.jsonl`. The status counts are a one-time capture, no snapshot committed |
 
 | Measure | Value |
 | :-- | :-- |
@@ -20,7 +20,7 @@
 | `Alert_Location_Status=transitioned_out`, `expires − sent` | ~0 h |
 
 The same index over the following twelve hours, 179 samples from the probe
-log (`naad-probe-2026-07-22.jsonl`, `old` host):
+log (`data/naad-probe-2026-07-22.jsonl`, `old` host):
 
 | Measure | Min | Median | Max |
 | :-- | :-- | :-- | :-- |

@@ -6,7 +6,7 @@
 | Source | `rss.alertready.ca` and `rss.naad-adna.pelmorex.com`, fetched together |
 | Sample | 179 paired fetches, 2026-07-22 17:45Z to 2026-07-23 05:18Z, about every 3 min |
 | Observed | 2026-07-22 |
-| Reproduce | `scripts/naad_feed_diff.py --summary naad-probe-2026-07-22.jsonl`, and the snippet below |
+| Reproduce | `scripts/naad_feed_diff.py --summary docs/evidence/data/naad-probe-2026-07-22.jsonl`, and the snippet below |
 
 | Measure | Value |
 | :-- | --: |
@@ -21,7 +21,7 @@
 
 ```python
 import json, statistics
-rows = [json.loads(l) for l in open("naad-probe-2026-07-22.jsonl")]
+rows = [json.loads(l) for l in open("docs/evidence/data/naad-probe-2026-07-22.jsonl")]
 gaps = [r["missing_from_new"] for r in rows]            # Actual/Public only
 cover = [1 - r["missing_from_new_total"] / r["hosts"]["old"]["unique_ids"] for r in rows]
 print("samples", len(rows), rows[0]["sampled_at"], rows[-1]["sampled_at"])

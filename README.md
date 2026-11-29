@@ -63,9 +63,11 @@ sanctioned hosts of one national feed have been measured
 [disagreeing about which alerts are live](docs/evidence/two-naad-hosts-disagree-on-live-alerts.md),
 and NWS
 [never publishes a cancellation](docs/evidence/nws-cancellations-never-reach-the-active-endpoint.md)
-to the endpoint it serves active alerts from. The model is built around that,
-an alert missing from one poll is kept and marked `stale` rather than dropped,
-but it can't show an alert the feed never carried.
+to the endpoint it serves active alerts from. The model is built around that:
+an alert missing from one poll is kept and marked `stale` until its published
+expiry, not dropped. One that publishes no expiry ends when the feed stops
+listing it, unless the source has another way to say it ended. Either way it
+can't show an alert the feed never carried.
 
 Latency is the poll interval, 5 minutes by default, plus the feed's own delay
 behind the issuing office. ECCC streaming is the one path that is not polled.

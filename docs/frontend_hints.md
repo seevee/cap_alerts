@@ -82,11 +82,11 @@ the guaranteed set defensively.
 | `id` | `str` | Stable lifecycle-aware hash. Survives Update/Cancel — this is the key to correlate across polls. Called `incident_id` on bus events. |
 | `url` | `str` | The source document the alert was parsed from (CAP XML, NWS API JSON, Atom entry id, state feed). Machine-facing, and empty for MeteoAlarm. The human-facing page is `web`. |
 | `identifier` | `str` | Raw CAP `<identifier>`. |
-| `provider` | `str` | `nws` / `eccc` / `meteoalarm` / `wmo` / `gdacs` / `bbk` / `au`. |
+| `provider` | `str` | `nws` / `eccc` / `meteoalarm` / `wmo` / `gdacs` / `bbk` / `au` / `geosphere` / `twc`. |
 | `phase` | `str` | Always present. `new` / `update` / `cancel` / `expired`. |
 | `previous_phase` | `str` | Phase at the previous poll. |
 | `phase_changed` | `bool` | Always present. `true` on first sighting or on a phase transition. |
-| `lifecycle_status` | `str` | Provider-native termination vocabulary (ECCC `ended` / `transitioned_out`). |
+| `lifecycle_status` | `str` | Provider-native termination vocabulary (ECCC `ended` / `cancelled` / `transitioned_out`, TWC `cancelled`). |
 | `references` | `list[str]` | CAP `<references>` identifiers. |
 | `stale` | `bool` | Present **only when true**. The latest poll did not see this alert, but it was kept rather than removed, because one missed observation is not proof an alert ended. Grey it out; do not treat it as gone. |
 | `last_confirmed` | `str` | ISO timestamp of the last poll that did see it. Only present alongside `stale`. |
@@ -239,15 +239,16 @@ Unknown refs send an error frame (`not_found`).
 
 ```sh
 curl -H "Authorization: Bearer $HA_TOKEN" \
-     "http://homeassistant.local:8123/api/cap_alerts/geometry/01JABCDEF:nws:3f9c1a2b7d04"
+     "http://homeassistant.local:8123/api/cap_alerts/geometry/01JABCDEF:nws:3f9c1a2b7d04:9a41c2e0"
 ```
 
 Returns the same `FeatureCollection`; 404 for unknown refs.
 
-Refs are shaped `{entry_id}:{provider}:{alert_id}` — namespaced by config
-entry because the geometry store is a process-wide singleton, so two entries
-on the same provider would otherwise mint colliding refs. Treat the whole
-string as opaque and pass it through unparsed.
+Refs are shaped `{entry_id}:{provider}:{alert_id}:{shape_hash}` — namespaced
+by config entry because the geometry store is a process-wide singleton, so two
+entries on the same provider would otherwise mint colliding refs. Treat the
+whole string as opaque and pass it through unparsed. The last segment is a
+hash of the shape (#357), so a ref never changes what it points at.
 
 Refs are purged when the alert leaves the active set, so a stale ref 404s
 rather than returning someone else's polygon. Treat 404 as "this alert is

@@ -19,10 +19,10 @@
 | After `fit_to_budget`, before the fix | 26,141 | 10 KB over the 15,800 budget, every text field deleted |
 
 ```python
-# custom_components/cap_alerts/payload.py:78
+# custom_components/cap_alerts/payload.py:71
 UNRECORDED_ATTRIBUTES = frozenset({"parameters", "geocodes"})
 
-# custom_components/cap_alerts/payload.py:88-94
+# custom_components/cap_alerts/payload.py:81-87
 TRIM_PRIORITY: tuple[str, ...] = (
     "description_alt",
     "instruction_alt",
