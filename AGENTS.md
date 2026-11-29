@@ -226,8 +226,8 @@ refuses to write, exit 2, when a zone has no outline or a record cannot be
 placed (`--allow-absent` and `--allow-unusual-source` override), and when the
 reader refuses what it built. The dataset is not committed.
 `scripts/publish.sh --zone-data` attaches it as an asset on the code release
-that pins its hash (#450, steps in `CONTRIBUTING.md`); as of 0.9.0-alpha.4 no
-release has carried it.
+that pins its hash (#450, steps in `CONTRIBUTING.md`). `v0.9.0-alpha.3`
+carries the one dataset published so far; later releases carry no copy.
 
 `scripts/check_zone_dataset.py` (needs `pyshp`, read-only) is the check to
 run between building and publishing. It reads the shapefiles again and asks
