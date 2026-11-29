@@ -5,6 +5,10 @@ plans/
 .hypothesis/
 **/__pycache__
 .venv/
+# Tokens for the scripts/ probes (HA_TOKEN and the like) come from the
+# environment; a file holding them must never be staged.
+.env
+.env.*
 .aider*
 # Coverage's data file. The config it reads (.coveragerc) is tracked.
 .coverage
