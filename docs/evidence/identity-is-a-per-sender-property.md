@@ -10,7 +10,7 @@
 
 | Provider | Key | Measured reason | Sample |
 | :-- | :-- | :-- | :-- |
-| NWS, VTEC | `office.phenomena.significance.tracking.year` | VTEC is a supersession protocol | [#115](https://github.com/seevee/cap_alerts/pull/115) |
+| NWS, VTEC | `office.phenomena.significance.tracking` | VTEC is a supersession protocol | [#115](https://github.com/seevee/cap_alerts/pull/115) |
 | NWS, non-VTEC | sender + AWIPS id + event + sorted UGC set | 23 of 65 active non-VTEC alerts were surplus re-issues (35%), six offices, deepest cluster six messages of one Air Quality Alert, `<references>` empty on all 65 | national feed, 2026-08-06 |
 | ECCC | `sha256(sender + sent + eventCode + polygon_hash)` | en/fr siblings share those bytes, urgency excluded so revision churn does not split them | `tests/fixtures/eccc_cap_en_new_1.xml`, `eccc_cap_fr_new_1.xml` (synthetic pair) |
 | MeteoAlarm, most senders | `sha256(identifier)` | identifier collisions are distinct concurrent warnings | [#116](https://github.com/seevee/cap_alerts/issues/116) table |
