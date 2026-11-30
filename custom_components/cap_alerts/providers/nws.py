@@ -105,11 +105,13 @@ def _compute_alert_id(props: dict[str, Any]) -> str:
     if vtec_list:
         parsed = _parse_vtec(vtec_list[0])
         if parsed:
-            # Stable identity: office.phenomena.significance.tracking.year
+            # Stable identity: office.phenomena.significance.tracking. No
+            # year: VTEC carries it only in the begin time, which NWS rewrites
+            # to 000000T0000Z once the event is in progress, so a year in the
+            # key changed the id mid-event and left a post-onset CAN unmatched.
             key = (
                 f"{parsed['office']}.{parsed['phenomena']}."
-                f"{parsed['significance']}.{parsed['tracking']}."
-                f"20{parsed['year']}"
+                f"{parsed['significance']}.{parsed['tracking']}"
             )
             return hashlib.sha256(key.encode()).hexdigest()[:12]
 

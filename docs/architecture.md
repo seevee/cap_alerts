@@ -12,12 +12,14 @@ The `id` field on `CAPAlert` must remain **stable across the lifecycle of a sing
 
 ### Strategy: lifecycle-aware hashing
 
-**NWS (VTEC-bearing alerts)** — Hash the VTEC event identity tuple: `office.phenomena.significance.tracking.year`. A VTEC like `/O.NEW.KILN.SV.W.0001.250412T1430Z-250412T1530Z/` encodes these components plus an action code and time window. The action code (`NEW`, `CON`, `CAN`, `EXP`) changes across the event lifecycle, and the time window changes on extensions (`EXT`). Both must be excluded from the hash; tracking number alone disambiguates concurrent events of the same type from the same office.
+**NWS (VTEC-bearing alerts)** — Hash the VTEC event identity tuple: `office.phenomena.significance.tracking`. A VTEC like `/O.NEW.KILN.SV.W.0001.250412T1430Z-250412T1530Z/` encodes these components plus an action code and time window. The action code (`NEW`, `CON`, `CAN`, `EXP`) changes across the event lifecycle, and the time window changes on extensions (`EXT`). Both must be excluded from the hash; tracking number alone disambiguates concurrent events of the same type from the same office.
+
+The year is excluded too. VTEC carries it only in the begin time, and NWS rewrites that to `000000T0000Z` once the event is in progress: KMTR.SC.Y.0144 went from `261129T1200Z` on its NEW to zeros on its CON (live feed, 2026-11-30). A key with the year changed the id at the first product after onset, and a cancellation that was that first product matched no tracked id. Tracking numbers reset each January, so dropping the year collides only if the same office, phenomenon, significance and number are live across the reset.
 
 ```
 VTEC: /O.NEW.KILN.SV.W.0001.250412T1430Z-250412T1530Z/
-  → stable identity: KILN.SV.W.0001.2025
-  → id = sha256("KILN.SV.W.0001.2025")[:12]
+  → stable identity: KILN.SV.W.0001
+  → id = sha256("KILN.SV.W.0001")[:12]
 ```
 
 **NWS (non-VTEC alerts)** — Some alerts (Air Quality Alerts, Special Weather Statements, certain advisories) lack VTEC. `_compute_alert_id` still falls back to `sha256(url)[:12]`, but that message-level identity is *not* sufficient on its own: these products carry no supersession protocol at all, so NWS re-transmits them as a fresh `messageType: Alert` with a new `urn:oid:` identifier and an empty `<references>`, leaving the message they replace active until its own `expires`. One running advisory therefore spawns an entity per transmission. Measured on the national feed 2026-08-06: 23 of 65 active non-VTEC alerts were surplus re-issues (35%), the deepest cluster six messages of one Air Quality Alert, with `<references>` populated on none of the 65.
