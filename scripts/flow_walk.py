@@ -59,6 +59,13 @@ print(jwt.encode({"iss": tok["id"], "iat": now, "exp": now + timedelta(minutes=3
                  tok["jwt_key"], algorithm="HS256"))
 """
 
+# The WMO source the walk submits. The source step checks that the feed
+# answers, so a source that is down fails that step and the two after it. One
+# whose index sits on WMO's own cap-sources bucket depends on no national
+# host: the walk used ph-pagasa-en until PAGASA's host stopped answering
+# (2026-11-27 to at least 11-29) and four WMO checks failed with it.
+WMO_SOURCE = "in-imd-en"
+
 PROVIDERS = (
     "nws",
     "eccc",
@@ -161,7 +168,7 @@ SETUP: dict[str, list[tuple[dict, Expect]]] = {
         # No menu of its own: the provider hands straight to the source form.
         ({"next_step_id": "wmo"}, form("wmo_source", "source_id", network=True)),
         (
-            {"source_id": "ph-pagasa-en"},
+            {"source_id": WMO_SOURCE},
             menu(
                 "wmo_filter",
                 "wmo_country_wide",
@@ -260,7 +267,7 @@ RECONFIGURE: dict[str, list[tuple[dict, Expect]]] = {
             form("reconfigure_wmo_source", "source_id", network=True),
         ),
         (
-            {"source_id": "ph-pagasa-en"},
+            {"source_id": WMO_SOURCE},
             menu(
                 "reconfigure_wmo_filter",
                 "reconfigure_wmo_country_wide",
