@@ -47,6 +47,20 @@ one more apparent centre. Over a simulated year the rule made no difference
 to which records exist or to how many are in force at one place, and it
 changed the request a little less often than taking the nearest did.
 
+**What a journey gives away.** Each record's offset is drawn on its own, so
+along a drive the apparent centres scatter to every side of the road and
+their average falls back toward it. Measured over 400 simulated drives of 130
+km, the centroid of the centres landed a median of 9 km from the centroid of
+the places themselves at a 16 km radius (16 records), 22 km at 100 km (3
+records) and 30 km at 161 km (2 records); over 1,150 km, 3, 7 and 9 km. The
+more records a journey makes, the nearer it comes. So the offset hides where
+the position is at a given moment, and where it rests, since a place that is
+not left has one record and one centre 24 km away or more. It does not hide
+the line of a long journey from someone who collects the requests. Making the
+journey again adds nothing while records are remembered, because no new
+centre is drawn: five round trips left the 9 km where it was. With
+remembering off they brought it down to 3 km.
+
 No Home Assistant imports and no I/O. The caller supplies the day number and
 stores what ``as_dict`` returns. Distances are kilometres.
 """

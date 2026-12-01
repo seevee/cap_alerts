@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import statistics
 import sys
 import threading
 from pathlib import Path
@@ -610,6 +611,58 @@ def test_the_same_journey_with_remembering_off_draws_on_every_trip():
     assert len({far_end for *_, far_end, _near in trips}) == 5
     assert len({near_end for *_, near_end in trips}) == 5
     assert all(count == 1 for count, *_ in trips)
+
+
+def _centroid_miss_km(seed: int, trips: int, *, remember: bool) -> float:
+    """How far the centroid of the apparent centres seen along a journey
+    lands from the centroid of the places they were drawn for."""
+    rnd = random.Random(seed)
+    store = LockStore(rng=random.Random(10_000 + seed), remember=remember)
+    centres: list[tuple[float, float]] = []
+    places: list[tuple[float, float]] = []
+    lock = None
+    legs = [(BATTERY, _CITY_HALL), (_CITY_HALL, BATTERY)] * trips
+    for start, end in legs if trips > 1 else legs[:1]:
+        for lat, lon in _leg(rnd, start, end):
+            now = _at(
+                store,
+                lat,
+                lon,
+                radius_km=16.0,
+                hysteresis_pct=50.0,
+                min_hold_km=TRACKER_MIN_HOLD_KM,
+            )
+            if now != lock:
+                lock = now
+                centres.append(lock.centre)
+                places.append((lock.lat, lock.lon))
+
+    def middle(points: list[tuple[float, float]]) -> tuple[float, float]:
+        return (
+            sum(lat for lat, _ in points) / len(points),
+            sum(lon for _, lon in points) / len(points),
+        )
+
+    return haversine_km(*middle(centres), *middle(places))
+
+
+def test_the_centres_along_a_journey_average_back_toward_it():
+    """Each record draws its own offset, 24 km or more from its place, so the
+    centres along a drive fall to every side of it and their centroid comes
+    back toward the road: a median of some 9 km on this 130 km drive, which
+    makes about 16 records. The module says so; this holds it to the figure.
+
+    Driving it again does not bring the centroid nearer while records are
+    remembered, because the same centres are seen again. With remembering
+    off every trip draws afresh and the centroid closes in."""
+    seeds = range(60)
+    once = statistics.median(_centroid_miss_km(s, 1, remember=True) for s in seeds)
+    again = statistics.median(_centroid_miss_km(s, 5, remember=True) for s in seeds)
+    afresh = statistics.median(_centroid_miss_km(s, 5, remember=False) for s in seeds)
+
+    assert 6.0 < once < 12.0  # nowhere near the 24 km of a single centre
+    assert abs(again - once) < 2.0
+    assert afresh < 0.5 * once
 
 
 def test_the_minimum_hold_changes_the_request_far_less_often_on_a_journey():
