@@ -266,6 +266,15 @@ replies, in a `*-probe-*.jsonl` file that git ignores.
 service, so the three verdicts and the splitting of a long request are
 tested without the network.
 
+`scripts/nws_local_cost.py` (read-only) measures what a local-mode poll
+costs. `time` needs no network: it reports how long this machine takes to
+load the dataset, list the zones for a request and place a reply, at four
+radii, and is meant to be run on the hardware in question (on Home Assistant
+OS, inside the core container with `--integration /config`). `size` asks the
+live service for what a poll would ask and reports the requests, the alerts
+and the bytes received and decompressed; run it on a busy day. Its requests
+name zones around an offset centre and never a position.
+
 `scripts/charset_probe.py` (stdlib only, read-only) decodes every feed and a
 sample of CAP bodies the way aiohttp's `resp.text()` does (header charset, else
 strict UTF-8) across the WMO registry, the live SWIC mirror feeds, AU and ECCC,
