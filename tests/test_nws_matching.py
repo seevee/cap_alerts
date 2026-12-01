@@ -490,15 +490,36 @@ def test_the_margin_never_exceeds_the_radius():
             assert 0.0 <= request_margin_km(float(lat), radius) <= radius
 
 
-@given(
-    lat=st.floats(36.5, 43.5),
-    lon=st.floats(-79.5, -68.5),
-    radius=st.sampled_from([0.0, 16.0, 100.0, 161.0]),
-    pct=st.sampled_from([0.0, 15.0, 50.0, 100.0]),
-    seed=st.integers(0, 500),
-    moved=st.floats(0.0, 1.0),
-    bearing=st.floats(0.0, 360.0),
-)
+def _every_zone_in_range_is_named(
+    zones: ZoneSet,
+    lat: float,
+    lon: float,
+    radius: float,
+    pct: float,
+    seed: int,
+    moved: float,
+    bearing: float,
+) -> None:
+    store = LockStore(rng=random.Random(seed))
+    lock = store.lock_for(lat, lon, radius_km=radius, hysteresis_pct=pct, today=1)
+    true_lat, true_lon = displaced(lat, lon, moved * lock.hold_km, bearing)
+    asked = set(request_codes(zones, *lock.centre, lock.request_radius_km(radius)))
+    wanted = {code for _layer, code in nearby_zones(zones, true_lat, true_lon, radius)}
+    assert wanted <= asked
+    counted = {code for _layer, code in matching_zones(zones, true_lat, true_lon)}
+    assert counted <= asked
+
+
+_DRAWS = {
+    "radius": st.sampled_from([0.0, 16.0, 100.0, 161.0]),
+    "pct": st.sampled_from([0.0, 15.0, 50.0, 100.0]),
+    "seed": st.integers(0, 500),
+    "moved": st.floats(0.0, 1.0),
+    "bearing": st.floats(0.0, 360.0),
+}
+
+
+@given(lat=st.floats(36.5, 43.5), lon=st.floats(-79.5, -68.5), **_DRAWS)
 @settings(max_examples=150)
 def test_the_request_from_the_apparent_centre_names_every_zone_in_range(
     lattice, lat, lon, radius, pct, seed, moved, bearing
@@ -506,16 +527,19 @@ def test_the_request_from_the_apparent_centre_names_every_zone_in_range(
     """The two modules together: wherever the true position is within its
     record's hold, every zone within the radius of it is in the list that was
     calculated from the apparent centre alone."""
-    store = LockStore(rng=random.Random(seed))
-    lock = store.lock_for(lat, lon, radius_km=radius, hysteresis_pct=pct, today=1)
-    true_lat, true_lon = displaced(lat, lon, moved * lock.hold_km, bearing)
-    asked = set(request_codes(lattice, *lock.centre, lock.request_radius_km(radius)))
-    wanted = {
-        code for _layer, code in nearby_zones(lattice, true_lat, true_lon, radius)
-    }
-    assert wanted <= asked
-    counted = {code for _layer, code in matching_zones(lattice, true_lat, true_lon)}
-    assert counted <= asked
+    _every_zone_in_range_is_named(lattice, lat, lon, radius, pct, seed, moved, bearing)
+
+
+@given(lat=st.floats(60.5, 67.5), lon=st.floats(-159.5, -148.5), **_DRAWS)
+@settings(max_examples=150)
+def test_the_request_names_every_zone_in_range_in_the_far_north_too(
+    northern, lat, lon, radius, pct, seed, moved, bearing
+):
+    """The same at 60 to 68 north, where a degree of longitude is half as
+    long as at the equator and the flat projection the lookup works in is at
+    its worst. The real-zone version of this needs the shapefiles, so this
+    is the one that runs everywhere."""
+    _every_zone_in_range_is_named(northern, lat, lon, radius, pct, seed, moved, bearing)
 
 
 @pytest.mark.parametrize(
