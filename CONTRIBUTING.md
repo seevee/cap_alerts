@@ -83,6 +83,29 @@ When a change spans layers, follow the dependency order:
 2. Make changes; keep `pytest`, `ruff`, and `mypy` green.
 3. Open a PR targeting `main`.
 
+## Releases: features and fixes ship on separate lanes
+
+A minor release (`0.10.0`) collects features through alphas, then an rc that
+soaks for about 100 awake hours on the maintainer's boxes before GA. Any change
+under `custom_components/` during that soak means a new rc. That cost is right
+for a release full of features and wrong for a one-line fix, so fixes don't
+wait on it.
+
+- **Fixes go out as patches on the stable branch.** A fix to feed handling or
+  the alert lifecycle merges to `main`, is cherry-picked to the current
+  maintenance branch (`release/v0.9.x` once 0.9.0 is out), and ships as the
+  next patch. It does not wait for the next minor. While a minor is in its rc
+  soak, the fix is held off `main` until the GA tag and ships as the first
+  patch after it, unless the bug is a regression in that rc.
+- **A targeted fix gets a short soak.** 24 to 48 hours on the always-on box,
+  at least one clean restart and no new error types, provided all of these
+  hold: it touches one provider or one rule, it has a test that fails without
+  it, it was replayed against real captured feed data, and it adds no stored
+  format, dependency or config-flow change. Anything else soaks like a minor.
+- **Alphas stay short.** The rc is cut once the minor's planned features are
+  merged, not after weeks of further alphas. Fixes found meanwhile take the
+  patch lane, so stable users aren't kept waiting on features.
+
 ## Translations
 
 User-facing strings live in `custom_components/cap_alerts/strings.json`, with the
