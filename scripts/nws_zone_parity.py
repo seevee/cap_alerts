@@ -52,6 +52,14 @@ zones were asked about in how many requests and how far away the apparent
 centre was, the counts, and each alert present on only one side with the
 reason. It exits 1 if any point DIFFERs. MATCH+ is a pass.
 
+A point that DIFFERs is also written to disk at once, with both replies whole:
+one line of JSON per point in ``nws-zone-parity-probe-<time>.jsonl`` in the
+directory the script is run from, or in the file ``--save`` names. What is in
+effect changes from minute to minute, so a difference that is only printed
+cannot be looked at again. The file holds the points checked, and those of
+``check`` are whatever was typed, so it is not for publishing as it stands. Git
+ignores files of that name.
+
 ``pick`` chooses the points from today's live alerts, by construction, so the
 check is aimed at the cases that can go wrong. For each state it fetches
 ``alerts/active?area=XX`` (state-level, nothing personal) and builds:
@@ -233,8 +241,33 @@ def _well_inside(zones: ZoneSet, key: tuple[str, str], lat: float, lon: float) -
     return distance_to_rings_km(lat, lon, zone.rings, 2 * tolerance + 1.0) > tolerance
 
 
-def check(zones: ZoneSet, points: list[Point]) -> int:
+def probe_file(now: dt.datetime | None = None) -> Path:
+    """Where a run keeps the points that differ, named so that git ignores it."""
+    stamp = (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    return Path(f"nws-zone-parity-probe-{stamp}.jsonl")
+
+
+def _keep(save: Path, record: dict[str, Any]) -> None:
+    """Add one differing point to the run's file, and say where it went.
+
+    A difference depends on what was in effect at that moment and cannot be
+    asked for again, so both replies are written whole at once. A file that
+    cannot be written is reported and the check goes on.
+    """
+    try:
+        with save.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+    except OSError as err:
+        print(f"     could not be saved to {save}: {type(err).__name__}")
+        return
+    print(f"     saved, with both replies: {save}")
+
+
+def check(zones: ZoneSet, points: list[Point], save: Path | None = None) -> int:
     """Compare ``point=`` with the local decision for each point. Returns how many fail.
+
+    With ``save``, every point that differs is appended to that file as one
+    line of JSON: the point, the zones, what was asked, and both replies.
 
     The decision under test is the integration's own, from
     ``providers/nws_matching.py``. Three outcomes per point:
@@ -306,6 +339,34 @@ def check(zones: ZoneSet, points: list[Point]) -> int:
             print(f"     extra, at a zone's edge: {events[alert_id]}  ({alert_id})")
         for alert_id in sorted(extra - unexplained - at_an_edge):
             print(f"     extra, from the band   : {events[alert_id]}  ({alert_id})")
+        if verdict == "DIFFER" and save is not None:
+            named = sorted(f"{layer}:{code}" for layer, code in strict)
+            _keep(
+                save,
+                {
+                    "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(
+                        timespec="seconds"
+                    ),
+                    "point": [lat, lon],
+                    "radius_km": RADIUS_KM,
+                    "containing": named,
+                    "within_the_band": sorted(
+                        f"{layer}:{code}" for layer, code in counted - strict
+                    ),
+                    "at_the_edge_of": sorted(
+                        f"{layer}:{code}" for layer, code in strict - deep
+                    ),
+                    "centre": list(centre),
+                    "zones_asked": codes,
+                    "requests": requests,
+                    "missing_locally": sorted(missing),
+                    "extra_well_inside": sorted(unexplained),
+                    "extra_at_a_zone_s_edge": sorted(at_an_edge),
+                    "extra_from_the_band": sorted(extra - unexplained - at_an_edge),
+                    "point_reply": reference,
+                    "zone_reply": candidates,
+                },
+            )
         time.sleep(1)
     print(f"\n{len(points) - failing} of {len(points)} points match")
     return failing
@@ -674,6 +735,14 @@ def main() -> int:
     sub = commands.add_parser("check", help="check the given points")
     sub.add_argument("dataset")
     sub.add_argument("points", nargs="+", type=_point, metavar="LAT,LON")
+    for name in ("run", "check"):
+        commands.choices[name].add_argument(
+            "--save",
+            type=Path,
+            metavar="FILE",
+            help="where to keep points that differ, with both replies "
+            "(default: nws-zone-parity-probe-<time>.jsonl here)",
+        )
     args = parser.parse_args()
 
     if args.command == "scan":
@@ -688,8 +757,9 @@ def main() -> int:
     print(
         f"dataset: {len(zones)} zones, layers {sorted(zones.layers())}", file=sys.stderr
     )
+    save = getattr(args, "save", None) or probe_file()
     if args.command == "check":
-        return 1 if check(zones, args.points) else 0
+        return 1 if check(zones, args.points, save) else 0
     states = [s.upper() for s in args.states]
     if not states and args.storm:
         states = storm_areas(scan())
@@ -701,7 +771,7 @@ def main() -> int:
     print_chosen(chosen)
     if args.command == "pick":
         return 0
-    return 1 if check(zones, [(lat, lon) for _, lat, lon, _, _ in chosen]) else 0
+    return 1 if check(zones, [(lat, lon) for _, lat, lon, _, _ in chosen], save) else 0
 
 
 if __name__ == "__main__":

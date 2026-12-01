@@ -17,6 +17,8 @@ No network is used. Points are public ones around New York Harbor.
 
 from __future__ import annotations
 
+import datetime as dt
+import fnmatch
 import importlib.util
 import json
 import sys
@@ -327,6 +329,101 @@ def test_an_extra_alert_whose_polygon_holds_the_point_fails_even_at_a_zone_s_edg
     out = capsys.readouterr().out
     assert failing == 1
     assert "extra, well inside     : Polygon Warning  (drawn)" in out
+
+
+def test_a_point_that_differs_is_written_to_disk_with_both_replies(
+    parity, monkeypatch, capsys, zones, tmp_path
+):
+    """The one that got away on 25 November 2026 was only printed, and the
+    lines scrolled out of reach. What NWS has in effect cannot be asked for
+    again, so the point, the zones and both replies are kept the moment the
+    difference is found."""
+    service = _Service(zones, _ALERTS)
+    monkeypatch.setattr(parity, "get", _point_reply_without(service, "own-zone"))
+    monkeypatch.setattr(parity.time, "sleep", lambda _seconds: None)
+    save = tmp_path / "kept.jsonl"
+
+    failing = parity.check(zones, [_POINT, _BAND_POINT, _POINT], save)
+
+    assert failing == 2  # the point well inside, twice; at the edge it is a match
+    lines = save.read_text().splitlines()
+    assert len(lines) == 2
+    record = json.loads(lines[0])
+    assert record["point"] == list(_POINT)
+    assert record["extra_well_inside"] == ["own-zone"]
+    assert record["missing_locally"] == []
+    assert "forecast:NYZ065" in record["containing"]
+    assert {a["properties"]["id"] for a in record["zone_reply"]} >= {"own-zone"}
+    assert "own-zone" not in {a["properties"]["id"] for a in record["point_reply"]}
+    assert record["point_reply"] and record["zones_asked"] == sorted(
+        record["zones_asked"]
+    )
+    assert len(record["centre"]) == 2 and record["requests"] >= 1
+    assert dt.datetime.fromisoformat(record["checked_at"]).tzinfo is not None
+    assert capsys.readouterr().out.count(f"saved, with both replies: {save}") == 2
+
+
+def test_points_that_match_write_nothing(parity, monkeypatch, zones, tmp_path):
+    service = _Service(zones, _ALERTS)
+    monkeypatch.setattr(parity, "get", service.get)
+    monkeypatch.setattr(parity.time, "sleep", lambda _seconds: None)
+    save = tmp_path / "kept.jsonl"
+
+    assert parity.check(zones, [_POINT, _BAND_POINT], save) == 0
+
+    assert not save.exists()
+
+
+def test_a_file_that_cannot_be_written_does_not_stop_the_check(
+    parity, monkeypatch, capsys, zones, tmp_path
+):
+    service = _Service(zones, _ALERTS)
+    monkeypatch.setattr(parity, "get", _point_reply_without(service, "own-zone"))
+    monkeypatch.setattr(parity.time, "sleep", lambda _seconds: None)
+
+    failing = parity.check(zones, [_POINT, _POINT], tmp_path)  # a directory
+
+    assert failing == 2
+    assert capsys.readouterr().out.count("could not be saved") == 2
+
+
+def test_the_file_a_run_keeps_is_one_git_already_ignores(parity):
+    """The repository ignores ``*-probe-*.jsonl``: sampled output from the
+    scripts, which holds raw replies and the points asked about."""
+    name = parity.probe_file(
+        dt.datetime(2026, 11, 25, 18, 19, 41, tzinfo=dt.timezone.utc)
+    )
+    assert str(name) == "nws-zone-parity-probe-20261125T181941Z.jsonl"
+    assert fnmatch.fnmatch(name.name, "*-probe-*.jsonl")
+    ignored = (Path(__file__).parent.parent / ".gitignore").read_text().splitlines()
+    assert "*-probe-*.jsonl" in ignored
+
+
+def test_the_command_line_keeps_differences_unless_told_where(
+    parity, monkeypatch, zones, tmp_path
+):
+    """``check`` and ``run`` always keep them: in a file named for the time
+    in the directory the script is run from, or where ``--save`` says."""
+    service = _Service(zones, _ALERTS)
+    monkeypatch.setattr(parity, "get", _point_reply_without(service, "own-zone"))
+    monkeypatch.setattr(parity.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(parity, "load_dataset", lambda _path: zones)
+    monkeypatch.chdir(tmp_path)
+    point = f"{_POINT[0]},{_POINT[1]}"
+
+    monkeypatch.setattr(sys, "argv", ["nws_zone_parity.py", "check", "data", point])
+    assert parity.main() == 1
+    (kept,) = tmp_path.glob("nws-zone-parity-probe-*.jsonl")
+    assert json.loads(kept.read_text())["point"] == list(_POINT)
+
+    chosen = tmp_path / "elsewhere.jsonl"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["nws_zone_parity.py", "check", "data", point, "--save", str(chosen)],
+    )
+    assert parity.main() == 1
+    assert len(chosen.read_text().splitlines()) == 1
 
 
 def test_a_long_list_is_sent_in_parts_and_an_alert_in_two_parts_counts_once(

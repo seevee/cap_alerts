@@ -259,9 +259,12 @@ request the local mode makes (zones around an apparent centre from
 with the integration's own matching (`providers/nws_matching.py`), and
 compares those placed here with `point=`: `MATCH`, `MATCH+` (everything
 `point=` returned, plus alerts that only the tolerance admitted: a zone
-within it, or a containing zone whose edge is within it) or `DIFFER`. Only `DIFFER` fails. `tests/test_nws_zone_parity.py` runs the
-check against a stand-in for the service, so the three verdicts and the
-splitting of a long request are tested without the network.
+within it, or a containing zone whose edge is within it) or `DIFFER`. Only
+`DIFFER` fails. A point that differs is written to disk at once with both
+replies, in a `*-probe-*.jsonl` file that git ignores.
+`tests/test_nws_zone_parity.py` runs the check against a stand-in for the
+service, so the three verdicts and the splitting of a long request are
+tested without the network.
 
 `scripts/charset_probe.py` (stdlib only, read-only) decodes every feed and a
 sample of CAP bodies the way aiohttp's `resp.text()` does (header charset, else
