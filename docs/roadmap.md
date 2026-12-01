@@ -197,7 +197,7 @@ only thing persisted today is each live alert's lifecycle fields (#350) and
 ## Remove the pelmorex NAAD host (cleanup)
 
 **When:** after the legacy `rss.naad-adna.pelmorex.com` host retires. Pelmorex
-announced ~late Sept 2026; the host still served on 2026-11-16. Not before:
+announced ~late Sept 2026; the host still served on 2026-12-01. Not before:
 both hosts stay in `auto` until then (#427).
 
 The GeoRSS host union (#38) fetches both NAAD hosts and unions their entries
@@ -275,17 +275,9 @@ removal branch; the coordinator to pass it through. Streaming ingestion must
 apply the same rule — its initial/gap backfill is exactly case 2/3, and it must
 fail-closed on an incomplete *steady-state* backfill for the same reason.
 
-**Open decision — entity availability on a failed/partial poll.** Today a failed
-poll marks every entity `unavailable` (the #16 contract, pinned by
-`test_mobile_lifecycle.py`). That is correct for *location-resolution* failures
-(offline tracker / unresolvable country: we don't know where the user is, so we
-can't assert their alerts). A pure *transport* failure at a fixed location is
-different: the last-known alert set is still valid, so staying available with
-stale data — staleness surfaced by the count sensor's `last_reported` — is
-arguably safer
-than graying out an active warning. Reconciling the two needs
-**failure-type-aware** availability, not a blanket override, which would reverse
-#16 for the mobile case.
+Entity availability on a failed poll, which this section used to carry as an
+open decision, is now #467: hold the last good set through a transport failure,
+fail closed on location.
 
 ## Conditional GET on single-document feeds
 
