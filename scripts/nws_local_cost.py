@@ -10,22 +10,33 @@ Two commands, for the two figures the documentation needs.
 and four radii it does what one poll does apart from the request itself:
 draws an offset, lists the zones to ask about, and places a reply. The reply
 is made up, with one zone-only alert for every zone asked about, which is
-many times what the service has in effect on any day, so the placing figure
-is a ceiling. It prints the machine, the time and memory the dataset took to
-load, and per radius the median and the worst of each step. Run it on the
-hardware in question. On Home Assistant OS that is inside the core container,
-where the integration's imports resolve:
+many times what the service has in effect on any day. That does not make the
+placing figure a ceiling. Most of the time goes on finding the zones within
+the radius of the place, which is done whatever the reply holds: an empty
+reply takes nearly as long as a full one, and the figure follows the radius
+and how detailed the zones are there.
+
+It prints the machine, the time and memory the dataset took to load, and per
+radius three figures for each step: the median and the worst of the polls made
+one after another, and the worst of one poll at each place made after a short
+pause, since a real poll does not follow straight after another. Quote the
+median as the usual cost and the largest of the three as the worst seen. The
+worst figures vary from run to run on a machine doing other work: on a desktop
+the worst placing time at 400 km was 153 ms in one run and 531 ms in the next.
+Run it on the hardware in question, more than once. On Home Assistant OS that
+is inside the core container, where the integration's imports resolve:
 
     docker exec homeassistant python3 /config/nws_local_cost.py \\
         --integration /config time /config/.storage/cap_alerts.nws_zones.jsonl.gz
 
 ``size`` asks the live service. For each place and radius it sends the
 requests one poll would send and prints how many there were, how many alerts
-came back, the bytes received as sent (gzip) and after decompression, the
-largest single reply, and how long this machine took to decode and place
-them. It first prints the national count of active alerts, because the
-figures mean nothing without knowing how busy the day was. Run it when
-``nws_zone_parity.py scan`` shows a busy day.
+came back, the bytes of the reply bodies as received (gzip) and after
+decompression, the largest single reply, and how long this machine took to
+decode and place them, measured once, after the wait for the network. It first
+prints the national count of active alerts, because the figures mean nothing
+without knowing how busy the day was. Run it when ``nws_zone_parity.py scan``
+shows a busy day.
 
 The requests name zones only, calculated from an offset centre as the mode
 calculates them. The places default to nine city centres and open country.
@@ -196,15 +207,16 @@ def time_it(code: Any, dataset: str, rounds: int) -> int:
     )
     print(
         "radius km  requests     zones    alerts   "
-        "list the zones, ms   place the reply, ms"
+        "list the zones, ms             place the reply, ms"
     )
     print(
         "           per poll    (most)    (most)     "
-        "median    worst      median    worst"
+        "median    worst  after pause     median    worst  after pause"
     )
     for radius in RADII_KM:
         listing: list[float] = []
         placing: list[float] = []
+        rested_listing = rested_placing = 0.0
         requests: list[int] = []
         most_zones = most_alerts = 0
         for index, (_name, lat, lon) in enumerate(PLACES):
@@ -220,11 +232,23 @@ def time_it(code: Any, dataset: str, rounds: int) -> int:
                 started = time.perf_counter()
                 code.matching.place_alerts(zones, reply, lat, lon, radius)
                 placing.append(time.perf_counter() - started)
+            # One more poll at this place, as a real one comes: after a pause.
+            time.sleep(PAUSE_SECONDS)
+            centre, reach, codes, took = request_for(
+                code, zones, lat, lon, radius, 100 * index + rounds
+            )
+            rested_listing = max(rested_listing, took)
+            reply = made_up_reply(zones, centre, reach, codes)
+            time.sleep(PAUSE_SECONDS)
+            started = time.perf_counter()
+            code.matching.place_alerts(zones, reply, lat, lon, radius)
+            rested_placing = max(rested_placing, time.perf_counter() - started)
         low, high = min(requests), max(requests)
         span = str(low) if low == high else f"{low}-{high}"
         print(
             f"{radius:9g}  {span:>8}  {most_zones:8d}  {most_alerts:8d}   "
-            f"{_ms(listing)}    {_ms(placing)}"
+            f"{_ms(listing)}  {rested_listing * 1000:11.1f}   "
+            f"{_ms(placing)}  {rested_placing * 1000:11.1f}"
         )
     return 0
 

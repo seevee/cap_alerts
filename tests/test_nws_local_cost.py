@@ -198,12 +198,21 @@ def test_timing_needs_no_network_and_prints_a_row_for_each_radius(
     monkeypatch.setattr(cost.urllib.request, "urlopen", refuse)
     monkeypatch.setattr(cost, "fetch", refuse)
 
+    pauses: list[float] = []
+    monkeypatch.setattr(cost.time, "sleep", pauses.append)
+
     assert cost.time_it(code, "unused", rounds=1) == 0
 
+    # A real poll comes after minutes of idling, so each place is also timed
+    # once after a pause, before listing the zones and before placing.
+    assert len(pauses) == 2 * len(cost.PLACES) * len(cost.RADII_KM)
+    assert set(pauses) == {cost.PAUSE_SECONDS}
     out = capsys.readouterr().out
     assert "336 zones" in out
     rows = [line.split() for line in out.splitlines() if line[:9].strip().isdigit()]
     assert [row[0] for row in rows] == ["16", "100", "161", "400"]
+    assert all(len(row) == 10 for row in rows)
+    assert all(float(figure) >= 0.0 for row in rows for figure in row[4:])
     zones_asked = [int(row[2]) for row in rows]
     assert zones_asked == sorted(zones_asked) and zones_asked[0] > 0
 
