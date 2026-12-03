@@ -68,7 +68,7 @@ custom_components/cap_alerts/
   flows/            # per-provider config flow steps, mixed into the handler above
     __init__.py     # package marker only
     common.py       # validators, schema helpers, the entry-title rule, and the canonical scope key (entry unique_id) shared by providers
-    nws.py          # NWS steps + zone validation
+    nws.py          # NWS steps + zone validation. Every reply is read record by record (_read_record: one that cannot be read is set aside with one warning per run of such polls, never failing the poll; a geometry that cannot be used is dropped and the alert kept), its pages and any redirect are followed only on api.weather.gov over https (_next_page, _on_service), and a query is read in pieces to MAX_REPLY_BYTES over all its pages before it is parsed
     eccc.py         # ECCC steps + province validation, language/streaming/feed options
     meteoalarm.py   # MeteoAlarm steps: country, region picker, fully-mobile mode
     wmo.py          # WMO steps: source picker, geocode narrowing, language + feed-source options (authority validated on save)
