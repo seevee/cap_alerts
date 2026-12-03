@@ -135,7 +135,9 @@ The removal event always carries a terminal `phase`:
   lists gets six hours past `expires`, or until `ends` if that comes first:
   the active feed keeps a product listed until the office's follow-up
   lands, and retiring it at `expires` removed the alert and created it
-  again minutes later (#470).
+  again minutes later (#470). A message whose VTEC action is `UPG` or
+  `CAN` gets no such time: it says the event is over for its area, and
+  NWS can list an upgraded watch for a day.
 
 This is a departure from earlier builds, which emitted the
 *previous* phase (typically `new` or `update`) on removal. Automations

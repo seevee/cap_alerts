@@ -1760,7 +1760,7 @@ The integration implements the `IncidentEntity` contract from `rfc.md` §2.1 to 
 
 ### Phase vocabulary
 
-`phase` attribute values are **lowercase**: `new`, `update`, `cancel`, `expired`. `expired` is computed in `normalize.py` by comparing the alert's retirement time against the current time: `expires`, or for a source row that declares `expires_grace` (NWS, #470) `expires` plus the grace, capped at `ends` (`conventions.retirement_time`). The grace covers only an alert the feed still lists; one that has left the feed ends at `expires` as before; cancelled and expired alerts are dropped inside `store.process`. Automations that string-matched the previous title-case (`"New"` / `"Update"` / `"Cancel"`) must be updated.
+`phase` attribute values are **lowercase**: `new`, `update`, `cancel`, `expired`. `expired` is computed in `normalize.py` by comparing the alert's retirement time against the current time: `expires`, or for a source row that declares `expires_grace` (NWS, #470) `expires` plus the grace, capped at `ends` (`conventions.retirement_time`). The grace covers only an alert the feed still lists, and not one the row's `grace_exempt` hook names (NWS: a message whose VTEC action is `UPG` or `CAN`, which has no follow-up coming); one that has left the feed ends at `expires` as before; cancelled and expired alerts are dropped inside `store.process`. Automations that string-matched the previous title-case (`"New"` / `"Update"` / `"Cancel"`) must be updated.
 
 ### Icon policy
 

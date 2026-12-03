@@ -144,7 +144,8 @@ def retirement_time(alert: CAPAlert, conventions: SourceConventions) -> datetime
     it to ``expires`` plus the grace, capped at ``ends`` when the alert has
     one; an ``ends`` earlier than ``expires`` therefore wins outright. An
     alert with no parseable ``expires`` has no retirement time whatever its
-    ``ends``.
+    ``ends``, and one the row's ``grace_exempt`` hook names keeps its plain
+    ``expires``.
 
     This is the cutoff for an alert the source still lists
     (``normalize._compute_phase``). An alert that has left the feed is the
@@ -154,6 +155,8 @@ def retirement_time(alert: CAPAlert, conventions: SourceConventions) -> datetime
     """
     expires_at = parse_instant(alert.expires)
     if expires_at is None or conventions.expires_grace is None:
+        return expires_at
+    if conventions.grace_exempt is not None and conventions.grace_exempt(alert):
         return expires_at
     cutoff = expires_at + conventions.expires_grace
     ends_at = parse_instant(alert.ends or "")
@@ -338,6 +341,12 @@ class SourceConventions:
     # NWS drops an alert at ``ends`` even when ``expires`` is later, and keeps
     # Alaska's unreplaceable marine products until ``ends`` however stale.
     expires_grace: timedelta | None = None
+    # Alerts the grace must not cover: a message that itself says the event
+    # is over for its area. No follow-up is due for one, so listing it past
+    # ``expires`` vouches for nothing. NWS lists a watch its office upgraded
+    # for about a day after the 16-minute ``expires`` of the upgrade message.
+    # Read only where ``expires_grace`` is set.
+    grace_exempt: Callable[[CAPAlert], bool] | None = None
 
     @property
     def classifies_marine(self) -> bool:
