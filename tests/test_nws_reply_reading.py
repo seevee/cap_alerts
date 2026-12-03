@@ -297,12 +297,14 @@ def test_an_alert_s_lists_of_text_are_checked_whatever_the_parser_let_by():
 
 
 def test_the_text_fields_checked_are_the_alert_s_own():
-    """They are found by their annotation. If the model's annotations ever
-    stop being text, the list would be empty and nothing would be checked."""
+    """They are found by their annotation, which is text only while model.py
+    imports annotations from __future__. Without that import the list would
+    be empty and nothing would be checked, so its length is pinned: a field
+    added to or taken from the model changes it, and so does losing one."""
     assert {"id", "event", "headline", "sender_name", "expires"} <= set(
         nws_mod._TEXT_FIELDS
     )
-    assert len(nws_mod._TEXT_FIELDS) >= 30
+    assert len(nws_mod._TEXT_FIELDS) == 40
 
 
 @pytest.mark.parametrize("features", [None, {"a": 1}, "alerts"])
