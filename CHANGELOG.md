@@ -1,12 +1,52 @@
 # Changelog
 
-## 0.8.3 (2026-11-21)
+## 0.9.0 (2026-12-03)
 
-Released from `release/v0.8.x`, not main; both fixes are on main too.
+> [!IMPORTANT]
+> **Backward-incompatible changes**
+> - Home Assistant 2026.9.0 or newer is required. Installs on 2026.4 to 2026.8 stay on 0.8.x until core is upgraded.
+
+### Added
+- Publish the hazard end as ends and report it when it moves (#431)
+- Drop Test and Exercise messages at ingest, opt-in to keep them (#439) (closes #438)
+- Skip unchanged feeds with a HEAD check, share one read per country (#451) (closes #446)
+- Read a CAP XML warning as the feed's own JSON entry (#455)
 
 ### Fixed
+- Run the first fetch in the background at boot (#404) (#413) (closes #404)
+- Send a derived token, not the installation UUID (#414) (closes #317)
+- Map DWD SLIPPERINESS and BLACK_ICE groups to an icon (#415) (#416)
+- Hold the boot fetch until a tracker or country entity resolves (#419)
+- Read core 2026.11 log timestamps in startup_sample (#422)
+- Share one index download and parse between entries (#420) (#421) (closes #420)
 - Offer a quiet location's device in the target picker (#441) (closes #440)
-- Share one ECCC index download and parse between entries (#421) (closes #420)
+- Let a failed channel index's last read stand in for it (#456) (closes #453)
+- Drop the year from the VTEC identity key (#462)
+
+### Changed
+- Find zones through a grid of cells, not a scan of them all (#435)
+
+### Documentation
+- Say what a restart announces for an alert that changed (#417)
+- Record the forecast-entity ruling and fix stale passages (#423)
+- Say what a card can do with an action in §1.6 (#424)
+- Make the abstraction the ask and the entity the reference binding (#425)
+- Record the alertready stall and keep the legacy host in auto (#427) (#428)
+- Trim the zone-scripts section and update the dataset figures (#433)
+- Add 0.8.3, released from release/v0.8.x (#445)
+- Add the editor steps for building a trigger automation (#447)
+- Correct statements the code has moved past (#454)
+- Point the availability decision at #467 (#469)
+- Ship fixes on a patch lane, not with the next minor (#471)
+
+### Internal
+- Raise the core floor to 2026.9.0 and drop its shims (#412) (closes #397)
+- Local zone resolver, dataset builder and parity check (#426)
+- Load the zone dataset from a fixed path, known files only (#434)
+- Fetch the zone dataset, verify it, then install it (#449)
+- Ignore .env files (#460)
+- Walk the WMO flow with a source on WMO's own bucket (#461)
+- Accept TAS otherUrgent eventCode (#464) (#465)
 
 ## 0.8.2 (2026-11-15)
 
