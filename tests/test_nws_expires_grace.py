@@ -100,6 +100,32 @@ def test_without_ends_the_grace_is_uncapped(alert_factory):
     assert retirement_time(alert, conventions_for("nws")) == T0 + NWS_EXPIRES_GRACE
 
 
+@pytest.mark.parametrize("action", ["UPG", "CAN"])
+def test_a_message_that_ends_its_event_gets_no_grace(alert_factory, action):
+    # Measured 2026-12-01: four upgraded Gale Watches stayed listed for about
+    # a day past an ``expires`` 16 minutes after they were sent.
+    vtec = f"/O.{action}.KEKA.GL.A.0012.261202T0600Z-261203T0000Z/"
+    alert = _nws(alert_factory, parameters={"VTEC": [vtec]})
+    assert retirement_time(alert, conventions_for("nws")) == T0
+
+
+@pytest.mark.parametrize("action", ["NEW", "CON", "EXT", "EXA", "EXB", "COR", "EXP"])
+def test_every_other_action_keeps_the_grace(alert_factory, action):
+    vtec = f"/O.{action}.KEKA.GL.A.0012.261202T0600Z-261203T0000Z/"
+    alert = _nws(alert_factory, parameters={"VTEC": [vtec]}, ends=None)
+    assert retirement_time(alert, conventions_for("nws")) == T0 + NWS_EXPIRES_GRACE
+
+
+def test_a_non_vtec_product_keeps_the_grace(alert_factory):
+    alert = _nws(alert_factory, parameters={"AWIPSidentifier": ["SPSMTR"]}, ends=None)
+    assert retirement_time(alert, conventions_for("nws")) == T0 + NWS_EXPIRES_GRACE
+
+
+def test_the_exemption_is_read_only_where_a_grace_is_set(alert_factory):
+    row = SourceConventions(grace_exempt=lambda _a: True)
+    assert retirement_time(_nws(alert_factory), row) == T0
+
+
 def test_no_expires_means_no_retirement_time(alert_factory):
     """Retention without an expiry stays the absence rule's business."""
     alert = _nws(alert_factory, expires="")
@@ -115,6 +141,13 @@ def test_a_lapsed_product_inside_the_grace_is_still_live(alert_factory, freezer)
     freezer.move_to(T0 + timedelta(minutes=17))
     [alert] = normalize_alerts([_nws(alert_factory)])
     assert alert.phase == "new"
+
+
+def test_an_upgraded_watch_listed_past_expires_is_expired(alert_factory, freezer):
+    freezer.move_to(T0 + timedelta(minutes=17))
+    vtec = "/O.UPG.KEKA.GL.A.0012.261202T0600Z-261203T0000Z/"
+    [alert] = normalize_alerts([_nws(alert_factory, parameters={"VTEC": [vtec]})])
+    assert alert.phase == "expired"
 
 
 def test_past_the_grace_it_expires(alert_factory, freezer):
