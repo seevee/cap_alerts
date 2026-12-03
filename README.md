@@ -81,6 +81,10 @@ second one, and a way to automate on it.
 
 Requires Home Assistant 2026.9.0 or newer.
 
+On Home Assistant 2026.4 to 2026.8, stay on 0.8.x. It keeps working and gets
+no new features. A fix for a feed change that drops alerts may be backported
+to it where that's practical. Upgrading Home Assistant is the way onto 0.9.
+
 **HACS or the Marketplace.** CAP Alerts is in the HACS default store. From
 Home Assistant 2026.11 that store is built in as the Marketplace, so on
 either one search for **CAP Alerts**, install it, and restart Home Assistant.
