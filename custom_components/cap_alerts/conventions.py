@@ -55,7 +55,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -135,6 +135,31 @@ def parse_instant(value: str) -> datetime | None:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+def retirement_time(alert: CAPAlert, conventions: SourceConventions) -> datetime | None:
+    """When a listed ``alert`` stops being live, or ``None`` when no time ends it.
+
+    ``expires`` for most sources. A row that declares ``expires_grace`` moves
+    it to ``expires`` plus the grace, capped at ``ends`` when the alert has
+    one; an ``ends`` earlier than ``expires`` therefore wins outright. An
+    alert with no parseable ``expires`` has no retirement time whatever its
+    ``ends``.
+
+    This is the cutoff for an alert the source still lists
+    (``normalize._compute_phase``). An alert that has left the feed is the
+    store's business and ends at its plain ``expires``
+    (``store._retain_on_absence``): the grace says the source is still
+    vouching for a product, which an absent one no longer has.
+    """
+    expires_at = parse_instant(alert.expires)
+    if expires_at is None or conventions.expires_grace is None:
+        return expires_at
+    cutoff = expires_at + conventions.expires_grace
+    ends_at = parse_instant(alert.ends or "")
+    if ends_at is not None and ends_at < cutoff:
+        return ends_at
+    return cutoff
 
 
 def ts_sort_key(value: str) -> tuple[int, float, str]:
@@ -301,6 +326,18 @@ class SourceConventions:
     # indefinitely — measured on WMO, where two authorities publish no
     # ``<expires>`` on any alert.
     discovers_terminations: bool = False
+    # How long the source keeps listing an alert past its ``expires`` while
+    # the follow-up product is on its way, or ``None`` when ``expires`` is the
+    # end. With a grace set, an alert the feed still lists retires at
+    # ``expires`` plus the grace, and never later than its ``ends``
+    # (``retirement_time``); one that has left the feed still ends at
+    # ``expires``. NWS is the case (issue #470): an office's routine update
+    # can land after its predecessor's ``expires``, and the active feed keeps
+    # listing the old product until it does; retiring at ``expires`` removed
+    # the alert and created it again a poll later. ``ends`` bounds it because
+    # NWS drops an alert at ``ends`` even when ``expires`` is later, and keeps
+    # Alaska's unreplaceable marine products until ``ends`` however stale.
+    expires_grace: timedelta | None = None
 
     @property
     def classifies_marine(self) -> bool:
