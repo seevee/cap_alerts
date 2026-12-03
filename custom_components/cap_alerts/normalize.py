@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Any
 
-from .conventions import SourceConventions, conventions_for
+from .conventions import SourceConventions, conventions_for, retirement_time
 from .icons import icon_for
 from .model import CAPAlert
 
@@ -92,6 +92,7 @@ def _normalize(alert: CAPAlert, now: datetime, entry_id: str = "") -> CAPAlert:
             now,
             alert.lifecycle_status,
             conventions.lifecycle_removal_reasons,
+            retires_at=retirement_time(alert, conventions),
         ),
         icon=icon_for(alert),
         bbox=_bbox_from_geometry(alert.geometry),
@@ -123,6 +124,8 @@ def _compute_phase(
     now: datetime,
     lifecycle_status: str = "",
     terminal_statuses: Mapping[str, str] = _NO_TERMINAL_STATUSES,
+    *,
+    retires_at: datetime | None = None,
 ) -> str:
     """Lifecycle phase: terminal if past ``expires`` or ended early, else msg_type.
 
@@ -135,7 +138,10 @@ def _compute_phase(
     The two terminal phases are not interchangeable, and which one applies is
     decided by the clock rather than by the signal that revealed it (issue #95):
 
-    * ``expired`` — the alert ran to its ``expires`` timestamp. Checked first,
+    * ``expired`` — the alert ran to its ``expires`` timestamp, or to
+      ``retires_at`` when the caller resolved one from the source's row
+      (``conventions.retirement_time``: NWS keeps a lapsed product listed
+      until its follow-up lands, issue #470). Checked first,
       so an alert already past its expiry stays ``expired`` even if the feed
       also marks it ended.
     * ``cancel`` — the alert ended before that timestamp. A consumer cannot
@@ -156,7 +162,7 @@ def _compute_phase(
     outside it — including the empty default every source without such a signal
     supplies — fall through unchanged.
     """
-    expires_at = _parse_iso(expires)
+    expires_at = retires_at if retires_at is not None else _parse_iso(expires)
     if expires_at is not None and now > expires_at:
         return "expired"
     if lifecycle_status and lifecycle_status in terminal_statuses:
