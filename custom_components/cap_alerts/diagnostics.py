@@ -33,7 +33,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import fields
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -536,6 +536,8 @@ def _describe(conventions: SourceConventions) -> dict[str, Any]:
 
 def _render(value: Any) -> Any:
     """One convention field as JSON — hooks by name, sets sorted, stages by slot."""
+    if isinstance(value, timedelta):
+        return value.total_seconds()
     if isinstance(value, (frozenset, set)):
         return sorted(value)
     if isinstance(value, tuple):

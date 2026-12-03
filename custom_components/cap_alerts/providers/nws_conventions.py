@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import timedelta
 from types import MappingProxyType
 
 from ..conventions import (
@@ -276,6 +277,17 @@ NWS_REISSUE_STAGES: tuple[PipelineStage, ...] = (
 )
 
 
+# How long an alert NWS still lists stays live past its ``expires`` while the
+# follow-up product is due (issue #470). Sized from 24 h of the active feed
+# read every 5 minutes (2026-12-01 19:10Z onward, 288 polls): the latest
+# follow-ups landed 202 minutes after ``expires`` (a New Orleans Dense Fog
+# Advisory) and 336 minutes after (a San Diego Small Craft Advisory). Six
+# hours covers both. It applies only while the alert is listed and stops at
+# ``ends``, so what it costs is Alaska's unreplaceable marine products
+# showing for up to six hours past ``expires`` where they used to drop.
+NWS_EXPIRES_GRACE = timedelta(hours=6)
+
+
 # The collapse is a stage rather than an ``identity`` hook because a
 # per-alert rewrite cannot also discard the messages it superseded, and
 # leaving that to the store's id-keyed last-write-wins would pick the
@@ -288,6 +300,9 @@ NWS_CONVENTIONS = SourceConventions(
     # NWSProvider._fetch_cancellations goes and gets the VTEC CAN
     # products the active endpoint never carries.
     discovers_terminations=True,
+    # The active feed keeps an alert past ``expires`` until its follow-up
+    # lands, and drops it at ``ends``.
+    expires_grace=NWS_EXPIRES_GRACE,
 )
 
 
