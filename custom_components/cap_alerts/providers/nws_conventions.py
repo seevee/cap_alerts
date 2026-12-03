@@ -287,6 +287,22 @@ NWS_REISSUE_STAGES: tuple[PipelineStage, ...] = (
 # showing for up to six hours past ``expires`` where they used to drop.
 NWS_EXPIRES_GRACE = timedelta(hours=6)
 
+# VTEC actions that end the event for the message's area: cancelled, or
+# upgraded to another event that carries on under its own id. The grace exists
+# for a follow-up that is late, and neither has one coming. In the same 24 h
+# capture the four ``UPG`` messages (Gale Watches, one office) stayed listed
+# for about a day past an ``expires`` 16 minutes after they were sent, and no
+# later message of their event followed. ``EXP`` is left out on purpose: none
+# of its 44 messages was listed past ``expires``, and 3 were followed by a
+# later message of the same event.
+_VTEC_REPLACED_ACTIONS = frozenset({"CAN", "UPG"})
+
+
+def nws_product_replaced(alert: CAPAlert) -> bool:
+    """Whether this message cancels or upgrades its event, by VTEC action."""
+    action = _parse_vtec(_nws_parameter(alert, "VTEC")).get("action")
+    return action in _VTEC_REPLACED_ACTIONS
+
 
 # The collapse is a stage rather than an ``identity`` hook because a
 # per-alert rewrite cannot also discard the messages it superseded, and
@@ -303,6 +319,7 @@ NWS_CONVENTIONS = SourceConventions(
     # The active feed keeps an alert past ``expires`` until its follow-up
     # lands, and drops it at ``ends``.
     expires_grace=NWS_EXPIRES_GRACE,
+    grace_exempt=nws_product_replaced,
 )
 
 
