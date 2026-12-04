@@ -42,6 +42,7 @@ page can mix kinds, and the table at its top says which figure is which.
 | §2.5, §1.4 requirement 8 | [Two sanctioned NAAD hosts disagree on which alerts are live](two-naad-hosts-disagree-on-live-alerts.md) | 2026-07-22 | script, data file |
 | §2.7 | [The alternate language block is chosen by rule, not by document order](the-alternate-language-is-a-rule-not-document-order.md) | 2026-08-16 (report), 2026-08-21 (sweep) | script, test |
 | §3.3, §1.4 requirement 4 | [MeteoAlarm shows one alert when there are several](meteoalarm-shows-one-alert-when-there-are-several.md) | 2026-10-02 (issues fetched with `gh api`, topics fetched as `.json`) | script |
+| §3.3, §2.5 | [A failed fetch looks four different ways across thirteen alert integrations](a-failed-fetch-looks-four-ways-across-thirteen-integrations.md) | 2026-12-03 (code read at named versions; one live outage on nws_alerts 6.9.1) | script, one-time capture |
 | §3.3, §8.1 | [One sensor per alert was proposed in core in 2020](one-sensor-per-alert-was-proposed-in-2020.md) | 2026-10-02 (threads fetched with `gh api`, thread dates as GitHub records them) | script |
 | §3.8 | [Two of fourteen CAP endpoints send Access-Control-Allow-Origin](cors-two-of-fourteen-endpoints.md) | 2026-08-08 (first seven rows), 2026-10-03 (GDACS, BBK and Australian rows) | script |
 | §4.1 | [NAAD and BBK carry non-weather hazards through the weather code path](naad-carries-non-weather-hazards-through-one-code-path.md) | 2026-07-22 (NAAD), 2026-09-04 (BBK fixture) | fixture, data file, one-time capture |
