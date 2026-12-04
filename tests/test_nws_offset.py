@@ -42,10 +42,11 @@ from custom_components.cap_alerts.providers.nws_offset import (
     LockStore,
     displaced,
     draw_offset,
+    grid_point,
     hold_km,
     offset_range_km,
 )
-from custom_components.cap_alerts.providers.nws_zones import haversine_km
+from custom_components.cap_alerts.providers.nws_zones import KM_PER_DEGREE, haversine_km
 
 settings.register_profile("cap_alerts", deadline=None)
 settings.load_profile("cap_alerts")
@@ -68,6 +69,22 @@ def _at(store: LockStore, lat: float, lon: float, day: int = DAY, **kwargs: Any)
 
 def _north(km: float, start: tuple[float, float] = BATTERY) -> tuple[float, float]:
     return displaced(start[0], start[1], km, 0.0)
+
+
+def _along(
+    start: tuple[float, float], end: tuple[float, float], km: float
+) -> tuple[float, float]:
+    """The point ``km`` from ``start`` on the great circle toward ``end``."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*start, *end))
+    y = math.sin(lon2 - lon1) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(
+        lon2 - lon1
+    )
+    return displaced(*start, km, math.degrees(math.atan2(y, x)))
+
+
+# The farthest a place lies from the middle of its 2 km square.
+_HALF_DIAGONAL_KM = 1.42
 
 
 def _records(store: LockStore) -> list[list[float]]:
@@ -222,10 +239,12 @@ def test_displacement_due_north_and_east():
 # ---------------------------------------------------------------------------
 
 
-def test_the_first_position_makes_a_record_at_that_position():
+def test_the_first_position_makes_a_record_for_that_position():
+    """At the middle of the 2 km square the position is in."""
     store = _store()
     lock = _at(store, *BATTERY)
-    assert (lock.lat, lock.lon) == BATTERY
+    assert (lock.lat, lock.lon) == grid_point(*BATTERY)
+    assert haversine_km(*BATTERY, lock.lat, lock.lon) < _HALF_DIAGONAL_KM
     assert lock.hold_km == 50.0
     low, high = offset_range_km(RADIUS)
     assert round(low, 2) <= lock.offset_km <= round(high, 2)
@@ -234,11 +253,92 @@ def test_the_first_position_makes_a_record_at_that_position():
     assert store.changed
 
 
-def test_the_apparent_centre_is_the_offset_away_from_the_true_position():
+@given(
+    lat=st.one_of(
+        st.floats(-90.0, 90.0),
+        st.floats(89.9, 90.0),
+        st.floats(-90.0, -89.9),
+        st.sampled_from([-90.0, -0.0, 0.0, 90.0]),
+    ),
+    lon=st.one_of(
+        st.floats(-180.0, 180.0),
+        st.floats(179.9, 180.0),
+        st.floats(-180.0, -179.9),
+        st.sampled_from([-180.0, -0.0, 0.0, 180.0]),
+    ),
+)
+@settings(max_examples=2000)
+def test_a_record_keeps_the_middle_of_a_2_km_square_and_never_further(lat, lon):
+    """Within half the square's diagonal of the place, everywhere on Earth,
+    and the same point again when it is kept a second time."""
+    point = grid_point(lat, lon)
+    assert haversine_km(lat, lon, *point) < _HALF_DIAGONAL_KM < SLACK_KM
+    assert grid_point(*point) == point
+    assert -90.0 <= point[0] <= 90.0 and -180.0 <= point[1] < 180.0
+    assert point == (round(point[0], 5), round(point[1], 5))
+
+
+def test_places_in_one_square_share_its_middle_and_squares_are_2_km_apart():
+    """A record's point narrows where it was made to one square of about four
+    square kilometres, the same for every place in it."""
+    middle = grid_point(*BATTERY)
+    for bearing in range(0, 360, 15):
+        assert grid_point(*displaced(*middle, 0.9, float(bearing))) == middle
+    # Rows 2 km apart; squares in a row no wider than that.
+    north = grid_point(*_north(2.0, start=middle))
+    assert (north[0] - middle[0]) * KM_PER_DEGREE == pytest.approx(2.0, abs=0.01)
+    east = grid_point(*displaced(*middle, 2.0, 90.0))
+    assert east[0] == middle[0]
+    assert 1.9 < haversine_km(*middle, *east) <= 2.0
+
+
+def test_with_no_hold_the_position_that_made_a_record_is_still_inside_it():
+    """The slack covers the distance from the place to its square's middle,
+    so even a record that holds for no distance at all serves the position
+    it was made for, wherever in its square that is. The first place is the
+    farthest from its middle that a search of 800,000 places found."""
+    rnd = random.Random(316)
+    places = [(66.51978221935198, 108.12177097039432)] + [
+        displaced(*BATTERY, rnd.uniform(0.0, 3.0), rnd.uniform(0.0, 360.0))
+        for _ in range(200)
+    ]
+    assert haversine_km(*places[0], *grid_point(*places[0])) > 1.41
+    for place in places:
+        store = _store()
+        first = _at(store, *place, hysteresis_pct=0.0)
+        assert first.hold_km == 0.0
+        assert _at(store, *place, hysteresis_pct=0.0) == first
+        assert len(store) == 1
+
+
+def test_a_file_written_with_the_places_themselves_is_kept_to_the_square_on_reading():
+    """A store written before records were kept to their square holds each
+    place to the metre. Read back, every record keeps its offset and its
+    middle, and the store says it has something to write, so that the file
+    no longer holds the places."""
+    row = [40.7033, -74.017, 50.0, 30.0, 123.4, 56.0, DAY]
+    stored = {"version": 1, "current": 0, "records": [row], "seeded": [0]}
+    loaded, problem = LockStore.from_dict(stored)
+    assert problem is None
+    assert loaded.changed
+    written = loaded.as_dict()
+    assert written["records"] == [[*grid_point(40.7033, -74.017), *row[2:]]]
+    assert written["seeded"] == [0]
+    lock = _at(loaded, *BATTERY)
+    assert (lock.lat, lock.lon, lock.offset_km) == (*grid_point(*BATTERY), 30.0)
+    again, problem = LockStore.from_dict(written)
+    assert problem is None and not again.changed
+
+
+def test_the_apparent_centre_is_the_offset_away_from_the_record_s_point():
+    """And so within half a square's diagonal of the offset from the true
+    position."""
     lock = _at(_store(), *BATTERY)
-    away = haversine_km(*BATTERY, *lock.centre)
+    away = haversine_km(lock.lat, lock.lon, *lock.centre)
     assert away == pytest.approx(lock.offset_km, abs=1e-6)
     assert away >= OFFSET_LOW_FLOOR_KM - 0.01
+    true = haversine_km(*BATTERY, *lock.centre)
+    assert abs(true - away) < _HALF_DIAGONAL_KM
 
 
 def test_the_record_holds_while_the_position_stays_within_the_hold_distance():
@@ -252,7 +352,8 @@ def test_the_record_holds_while_the_position_stays_within_the_hold_distance():
 def test_leaving_the_hold_distance_makes_a_second_record():
     store = _store()
     first = _at(store, *BATTERY)
-    second = _at(store, *_north(50.1))
+    reach = first.hold_km + SLACK_KM
+    second = _at(store, *_north(reach + 0.1, start=(first.lat, first.lon)))
     assert second != first
     assert second.centre != first.centre
     assert len(store) == 2
@@ -297,14 +398,24 @@ def test_a_record_is_given_up_only_for_one_nearer_by_the_margin():
     again."""
     assert SWITCH_MARGIN_KM == 1.0
     store = _store()
-    home = _at(store, *BATTERY)
-    out = _at(store, *_north(60.0))
-    _at(store, *BATTERY)
-    assert _at(store, *_north(30.4)) == home  # the other is 0.8 km nearer
-    assert _at(store, *_north(30.6)) == out  # 1.2 km nearer
-    for km in (30.4, 30.0, 29.6, 30.2, 29.8):  # drifting about the midpoint
-        assert _at(store, *_north(km)) == out
-    assert _at(store, *_north(29.4)) == home  # home is now 1.2 km nearer
+    # Two records made where their points are kept as they are, so that the
+    # distances below are to the records' own points.
+    here = grid_point(*BATTERY)
+    there = grid_point(*_north(60.0, start=here))
+    home = _at(store, *here)
+    out = _at(store, *there)
+    assert (home.lat, home.lon, out.lat, out.lon) == (*here, *there)
+    _at(store, *here)
+    middle = haversine_km(*here, *there) / 2.0
+
+    def past_the_middle(km: float) -> LockRecord:
+        return _at(store, *_along(here, there, middle + km))
+
+    assert past_the_middle(0.4) == home  # the other is 0.8 km nearer
+    assert past_the_middle(0.6) == out  # 1.2 km nearer
+    for km in (0.4, 0.0, -0.4, 0.2, -0.2):  # drifting about the midpoint
+        assert past_the_middle(km) == out
+    assert past_the_middle(-0.6) == home  # home is now 1.2 km nearer
     assert len(store) == 2
 
 
@@ -371,17 +482,18 @@ def test_a_fixed_location_keeps_one_offset_while_its_offset_range_is_the_same():
     for radius in (400.0, 100.0, 0.0, 400.0):
         assert _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0) == wide
     assert len(store) == 2
-    assert (
-        _at(store, *_north(0.2), hysteresis_pct=0.0) != wide
-    )  # no hold at all: the location was edited
+    # No hold at all: the location was edited by more than the slack.
+    edited = _north(SLACK_KM + 0.1, start=(wide.lat, wide.lon))
+    assert _at(store, *edited, hysteresis_pct=0.0) != wide
 
 
 def test_a_tracker_s_hold_is_never_shorter_than_the_minimum():
-    """A phone lying still reports positions tens of metres apart. With 1% of
-    a 16 km radius the hold would be 160 m, each report would leave the record
-    and the same place would be drawn for again and again."""
+    """A phone moving about a town reports positions a few kilometres apart.
+    With 1% of a 16 km radius the hold would be 160 m, and with the slack it
+    reaches 1.66 km: each move would leave the record and the same town would
+    be drawn for again and again."""
     assert MIN_HOLD_KM == 50.0
-    drifting = [displaced(*BATTERY, 0.2 * (i % 5), 73.0 * i) for i in range(40)]
+    drifting = [displaced(*BATTERY, 0.8 * (i % 5), 73.0 * i) for i in range(40)]
     bare = _store()
     for lat, lon in drifting:
         _at(bare, lat, lon, radius_km=16.0, hysteresis_pct=1.0)
@@ -901,7 +1013,7 @@ def test_the_record_just_made_is_kept_even_when_the_clock_has_gone_back():
     newest = _at(store, 60.0, 0.0, day=DAY, hysteresis_pct=0.0)
     assert len(store) == 2  # one dropped to make room, as a store this small does
     assert _at(store, 60.0, 0.0, day=DAY, hysteresis_pct=0.0) == newest
-    assert [60.0, 0.0] in [row[:2] for row in _records(store)]
+    assert list(grid_point(60.0, 0.0)) in [row[:2] for row in _records(store)]
 
 
 def test_a_store_of_one_keeps_the_newest():
@@ -973,17 +1085,18 @@ def test_every_record_this_module_makes_is_one_it_accepts_back(
 
 
 def test_what_is_stored_is_seven_numbers_a_record_and_under_50_bytes():
-    """A position is kept to five decimal places, about a metre, which is
-    what holds a record to 48 bytes in the file."""
+    """A record keeps the middle of the 2 km square its place is in, written to
+    five decimal places, which is what holds a record to 48 bytes in the file."""
     store = _store()
     _journey(store)
     lock = _at(store, 40.123456789, -74.987654321)
-    assert (lock.lat, lock.lon) == (40.12346, -74.98765)
+    assert (lock.lat, lock.lon) == grid_point(40.123456789, -74.987654321)
     same = _at(store, 40.123456789, -74.987654321, hysteresis_pct=0.0)
     assert (same.lat, same.lon, same.centre) == (lock.lat, lock.lon, lock.centre)
     _at(store, *_north(200.0))
     stored = store.as_dict()
     for row in stored["records"]:
+        assert tuple(row[:2]) == grid_point(row[0], row[1])
         assert row[:2] == [round(row[0], 5), round(row[1], 5)]
     assert stored["version"] == 1
     assert stored["current"] == 3
@@ -1110,7 +1223,8 @@ def test_a_record_that_cannot_be_read_is_left_out_and_reported(bad):
     assert problem == "1 unreadable record(s) left out"
     assert store.changed
     lock = _at(store, 41.5, -74.017)  # the record in force, at its new position
-    assert (lock.lat, lock.offset_km, lock.bearing_deg) == (41.5, 30.0, 123.4)
+    assert (lock.lat, lock.lon) == grid_point(41.5, -74.017)
+    assert (lock.offset_km, lock.bearing_deg) == (30.0, 123.4)
     assert len(store) == 2
 
 
@@ -1325,7 +1439,7 @@ def test_calls_from_several_threads_do_not_corrupt_the_store():
     The interpreter is told to switch threads as often as it can, so that an
     unguarded store fails here nearly every time and not once in several."""
     store = LockStore(rng=random.Random(5), max_records=2000)
-    points = [displaced(40.0, -90.0, 11.0 * i, 3.0 * i) for i in range(300)]
+    points = [displaced(40.0, -90.0, 13.5 * i, 3.0 * i) for i in range(300)]
     errors: list[BaseException] = []
     seen: list[tuple[float, float]] = []
     together = threading.Barrier(8)
@@ -1359,7 +1473,9 @@ def test_calls_from_several_threads_do_not_corrupt_the_store():
         sys.setswitchinterval(interval)
     assert errors == []
     rows = store.as_dict()["records"]
-    assert len(rows) == len(store) == len(points)  # 11 km apart, 10 km hold
+    assert (
+        len(rows) == len(store) == len(points)
+    )  # 13.5 km apart: beyond a 10 km hold, the slack and a half diagonal
     assert set(seen) <= {(row[0], row[1]) for row in rows}
     for i, row in enumerate(rows):
         for other in rows[:i]:
@@ -1589,12 +1705,12 @@ def test_a_seeded_point_is_where_every_approach_ends():
     assert store.seed([BATTERY], today=DAY) == 1
     assert store.seed([BATTERY], today=DAY) == 0
     (home,) = _records(store)
-    assert home[:2] == [round(BATTERY[0], 5), round(BATTERY[1], 5)]
+    assert tuple(home[:2]) == grid_point(*BATTERY)
     for n, bearing in enumerate((10.0, 100.0, 190.0, 280.0)):
         lock = _approach(store, f"phone-{n}", bearing, n)
         assert (lock.lat, lock.lon) == tuple(home[:2])
     for row in _records(store)[1:]:
-        assert haversine_km(*BATTERY, row[0], row[1]) > MIN_HOLD_KM
+        assert haversine_km(home[0], home[1], row[0], row[1]) > MIN_HOLD_KM
 
 
 def test_fixed_points_near_each_other_share_a_record_and_distant_ones_do_not():
@@ -1603,10 +1719,7 @@ def test_fixed_points_near_each_other_share_a_record_and_distant_ones_do_not():
     second_house = _north(300.0)
     assert store.seed([BATTERY, garage, second_house], today=DAY) == 2
     places = [tuple(row[:2]) for row in _records(store)]
-    assert places == [
-        (round(BATTERY[0], 5), round(BATTERY[1], 5)),
-        (round(second_house[0], 5), round(second_house[1], 5)),
-    ]
+    assert places == [grid_point(*BATTERY), grid_point(*second_house)]
     at_the_garage = _at(store, *garage, owner="phone", **_LOCAL)
     assert (at_the_garage.lat, at_the_garage.lon) == places[0]
     assert len(store) == 2
@@ -1619,7 +1732,7 @@ def test_a_fixed_entry_beside_a_seeded_point_uses_its_record():
     store = _store()
     store.seed([BATTERY], today=DAY)
     entry = _at(store, *_north(0.2), owner="home-entry", **_LOCAL)
-    assert (entry.lat, entry.lon) == (round(BATTERY[0], 5), round(BATTERY[1], 5))
+    assert (entry.lat, entry.lon) == grid_point(*BATTERY)
     assert len(store) == 1
 
 
@@ -1693,10 +1806,9 @@ def test_records_are_remembered_unless_every_entry_has_that_switched_off():
     store.seed([BATTERY], today=DAY)  # the home is the first record, made above
     _at(store, *_north(240.0), owner="b", **_LOCAL)
     _at(store, *_north(480.0), owner="a", **_LOCAL)
-    places = sorted(
-        round(haversine_km(*BATTERY, row[0], row[1])) for row in _records(store)
-    )
-    assert places == [0, 240, 480]  # the seeded home, and the two in force
+    places = sorted(haversine_km(*BATTERY, row[0], row[1]) for row in _records(store))
+    # The seeded home, and the two in force.
+    assert places == pytest.approx([0, 240, 480], abs=_HALF_DIAGONAL_KM)
 
 
 def test_an_entry_unloaded_keeps_its_record_and_one_removed_gives_it_up():
@@ -1770,7 +1882,7 @@ def test_a_file_whose_records_in_force_are_not_what_was_written_still_loads(in_f
     assert all(index in (0, 1) for index in again["in_force"].values())
     assert again["seeded"] == [0]
     lock = _at(loaded, *BATTERY, owner="a", **_LOCAL)
-    assert haversine_km(*BATTERY, lock.lat, lock.lon) < 0.01
+    assert (lock.lat, lock.lon) == grid_point(*BATTERY)
 
 
 @pytest.mark.parametrize("owner", [None, 7, b"a", ["a"], "x" * 65])

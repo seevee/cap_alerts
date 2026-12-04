@@ -19,16 +19,16 @@ been drawn, plus the hold distance. It does not use the distance that was
 drawn, so the size of the request says nothing about the draw.
 
 **The hold.** A record serves a position while the position is within the
-hold distance of the point the record was made for. The hold distance is the
-hysteresis, a percentage of the radius, and it is the asker's own: the same
-record reaches as far as each entry's setting says. No entry's hold is
-shorter than a minimum, 50 km in the integration, for two reasons. A phone
-lying still reports positions tens of metres apart, and a hold shorter than
-that drift would draw again for the same place. And records lie a hold apart,
-so a short hold puts several around one house, each a ring that can be laid
-over the others. The hold has no part in which alerts are shown. Those are
-placed against the true position on every poll, so a long hold cannot widen
-what a small radius lets through.
+hold distance of the record's point. The hold distance is the hysteresis, a
+percentage of the radius, and it is the asker's own: the same record reaches
+as far as each entry's setting says. No entry's hold is shorter than a
+minimum, 50 km in the integration, for two reasons. A phone lying still
+reports positions tens of metres apart, and a hold shorter than that drift
+would draw again for the same place. And records lie a hold apart, so a short
+hold puts several around one house, each a ring that can be laid over the
+others. The hold has no part in which alerts are shown. Those are placed
+against the true position on every poll, so a long hold cannot widen what a
+small radius lets through.
 
 **Lock records.** A fresh draw each time a place is revisited would give the
 place away: it must lie where all the rings overlap, and in simulation fifty
@@ -38,6 +38,15 @@ reaches. Records are therefore points more than a hold distance apart, and
 their number grows with ground covered, not with time. Remembering can be
 switched off; the records in force are still kept, so a restart does not
 cause a new draw.
+
+**What a record keeps of the place.** Not the place itself, but the middle of
+the 2 km square it falls in. The records are written to storage, copied into
+every backup, and kept long after their last use, so together they list the
+places a device has been. Kept to the square, they place each one to about a
+kilometre and not to the metre. A record reaches as far from the middle of
+its square as it would from the place, plus a slack that covers the
+difference, so nothing it would have covered is lost. The same is done to a
+file written before, as it is read.
 
 **One store, and the nearest record.** Every entry of an installation uses
 the same records. Two phones in one house that each drew for themselves
@@ -76,7 +85,7 @@ The more records a journey makes, the nearer it comes. So the offset hides
 where the position is at a given moment, and where it rests. It does not
 hide the line of a long journey from someone who collects the requests, and
 approaches to one place from several sides narrow it: four devices arriving
-from four sides left a seeded home in about 5,300 square km where one ring
+from four sides left a seeded home in about 5,800 square km where one ring
 is 8,000. Making a journey again adds nothing while records are remembered,
 because no new centre is drawn: five round trips left the 22 km where it was.
 With remembering off they brought it down to 8 km.
@@ -111,10 +120,11 @@ OFFSET_HIGH_FLOOR_KM: Final = 56.0
 # lie around a place, and each one near a home is one more ring for someone
 # collecting the requests to lay over the others. At 8 km five records fit
 # within 8 km of a house and four devices arriving from four sides left it in
-# about 2,200 square km; at 50 km, about 5,300, and a single device in the
-# 8,000 of one ring. It costs little: at a radius of 0 the request reaches
-# 106 km where it reached 64, still one request. The caller passes it as
-# ``min_hold_km``.
+# about 2,400 square km; at 50 km, about 5,800, and a single device in about
+# 8,700, a little more than the 8,000 of one ring because the record keeps the
+# middle of the house's square and not the house. It costs little: at a radius
+# of 0 the request reaches 107.5 km where it reached 65.5, still one request.
+# The caller passes it as ``min_hold_km``.
 MIN_HOLD_KM: Final = 50.0
 
 # A record in use is given up for a nearer one only when the other is nearer
@@ -127,12 +137,19 @@ SWITCH_MARGIN_KM: Final = 1.0
 _ALONE: Final = ""
 _MAX_OWNERS: Final = 1_000
 
-# Positions are kept to five decimal places (about a metre) and distances to
-# ten metres, rounded when a record is made, so that a record read back from
-# storage is the record that was written. The slack lets the position that
-# made a record still count as inside it after that rounding. It is added to
-# the request radius as well, so the cover stays exact.
-SLACK_KM: Final = 0.01
+# A record keeps the middle of the square its place falls in, and not the
+# place. The squares are this many kilometres on a side: rows that far apart
+# from north to south, each cut into a whole number of squares no wider than
+# that at the row's edge nearer the equator. See ``grid_point``.
+POINT_GRID_KM: Final = 2.0
+_GRID_ROWS: Final = ceil(180.0 * KM_PER_DEGREE / POINT_GRID_KM)
+
+# The farthest a place lies from the middle of its square is half the square's
+# diagonal, under 1.42 km. The slack lets the position that made a record
+# still count as inside it. It is added to the request radius as well, so the
+# cover stays exact. Distances are kept to ten metres, so that a record read
+# back from storage is the record that was written.
+SLACK_KM: Final = 1.5
 
 # The most records one store keeps. Each is seven numbers: 48 bytes in
 # storage, 56 in memory, so the ceiling is about a megabyte. Reaching it drops
@@ -229,6 +246,26 @@ def _unit(rng: RandomSource) -> float:
     return float(value)
 
 
+def grid_point(lat: float, lon: float) -> tuple[float, float]:
+    """The point a record keeps for a place: the middle of its square.
+
+    Within half a square's diagonal of the place, under 1.42 km. Every place
+    in a square has the same middle, so a point already kept is kept as it
+    is. Written to five decimal places, which holds a record to 48 bytes in
+    the file and moves the middle by under a metre.
+    """
+    step = 180.0 / _GRID_ROWS
+    row = min(max(round((lat + 90.0) / step), 0), _GRID_ROWS)
+    point_lat = min(max(-90.0 + row * step, -90.0), 90.0)
+    # No wider than the side at the row's edge nearer the equator, so no
+    # place in the row is further east or west of the middle than half a side.
+    edge = max(abs(point_lat) - step / 2.0, 0.0)
+    columns = max(1, ceil(360.0 * KM_PER_DEGREE * cos(radians(edge)) / POINT_GRID_KM))
+    width = 360.0 / columns
+    column = round((lon + 180.0) / width) % columns
+    return round(point_lat, 5), round(-180.0 + column * width, 5)
+
+
 def displaced(
     lat: float, lon: float, distance_km: float, bearing_deg: float
 ) -> tuple[float, float]:
@@ -250,7 +287,7 @@ def displaced(
 class LockRecord:
     """The record in force: where the request is calculated from, and how wide."""
 
-    lat: float  # the point where the offset was drawn
+    lat: float  # the middle of the square of the place the offset was drawn for
     lon: float
     hold_km: float  # the record holds while the position is within this
     offset_km: float
@@ -542,10 +579,7 @@ class LockStore:
         # Drawn before anything is discarded: if the draw fails, the store is
         # as it was.
         distance, bearing = draw_offset(radius_km, self._rng)
-        point_lat = round(lat, 5)
-        point_lon = round(lon, 5)
-        if point_lon >= 180.0:  # the cells run from -180 up to, not including, 180
-            point_lon -= 360.0
+        point_lat, point_lon = grid_point(lat, lon)
         self._append(
             (
                 point_lat,
@@ -731,6 +765,12 @@ class LockStore:
             if record is None:
                 refused += 1
                 continue
+            # A file written before records were kept to their square holds
+            # the place itself: it is kept to the square now, and written so.
+            point = grid_point(record[_LAT], record[_LON])
+            if point != record[:2]:
+                record = (*point, *record[2:])
+                store.changed = True
             kept_at[position] = len(store._data) // _FIELDS
             store._append(record)
         over = max(0, len(rows) - store._max_records)
