@@ -70,8 +70,8 @@ class _Reply:
         self._raw = raw
         self.headers = {"Content-Encoding": encoding} if encoding else {}
 
-    def read(self) -> bytes:
-        return self._raw
+    def read(self, limit: int = -1) -> bytes:
+        return self._raw if limit < 0 else self._raw[:limit]
 
     def __enter__(self) -> Self:
         return self
@@ -276,3 +276,76 @@ def test_a_point_that_is_not_a_position_is_refused(cost):
     for bad in ("40.7", "north,west", "91,0", "0,181", "nan,0", "1,2,3"):
         with pytest.raises(Exception, match="not"):
             cost._point(bad)
+
+
+def test_a_point_given_by_hand_gets_a_fresh_offset_and_the_public_places_a_fixed_one(
+    cost, code, monkeypatch
+):
+    """A typed point may be a private one. With the fixed seed a public place
+    gets, its offset could be worked out from this script and the point from
+    the zones asked about, so it is drawn from the system's random source."""
+    seeds: list[Any] = []
+    real = cost.request_for
+
+    def recorded(code_, zones, lat, lon, radius, seed):
+        seeds.append(seed)
+        return real(code_, zones, lat, lon, radius, seed)
+
+    monkeypatch.setattr(cost, "request_for", recorded)
+    monkeypatch.setattr(cost, "fetch", _Wire(_Service(_lattice(), _ALERTS)))
+    monkeypatch.setattr(cost, "_integration", lambda _root: code)
+
+    monkeypatch.setattr(
+        sys, "argv", ["nws_local_cost.py", "size", "unused", "40.7033,-74.0170"]
+    )
+    assert cost.main() == 0
+    assert seeds == [None] * len(cost.RADII_KM)
+
+    seeds.clear()
+    monkeypatch.setattr(sys, "argv", ["nws_local_cost.py", "size", "unused"])
+    assert cost.main() == 0
+    assert seeds == [index for index in range(len(cost.PLACES)) for _ in cost.RADII_KM]
+
+
+def test_without_a_seed_the_offset_comes_from_the_system_s_random_source(
+    cost, code, monkeypatch
+):
+    made: list[Any] = []
+
+    class Source:
+        def __init__(self) -> None:
+            made.append(self)
+
+        def random(self) -> float:
+            return 0.5
+
+    monkeypatch.setattr(cost.random, "SystemRandom", Source)
+    cost.request_for(code, _lattice(), *_POINT, 16.0, None)
+    assert len(made) == 1
+    cost.request_for(code, _lattice(), *_POINT, 16.0, 3)
+    assert len(made) == 1
+
+
+@pytest.mark.parametrize("encoding", [None, "gzip"])
+def test_a_reply_past_the_limit_is_refused_as_received_or_decompressed(
+    cost, monkeypatch, encoding
+):
+    monkeypatch.setattr(cost, "MAX_REPLY_BYTES", 1000)
+    body = b"x" * 1001
+    raw = gzip.compress(body) if encoding else body
+    assert len(raw) < 1000 or not encoding
+    monkeypatch.setattr(
+        cost.urllib.request, "urlopen", lambda _request, timeout: _Reply(raw, encoding)
+    )
+    with pytest.raises(ValueError, match="larger than 1000 bytes"):
+        cost.fetch("https://api.weather.gov/alerts/active?zone=NYZ072", "ua")
+
+
+def test_a_reply_marked_gzip_that_is_not_is_a_failed_request(cost, monkeypatch):
+    monkeypatch.setattr(
+        cost.urllib.request,
+        "urlopen",
+        lambda _request, timeout: _Reply(b"not gzip at all", "gzip"),
+    )
+    with pytest.raises(ValueError, match="not gzip"):
+        cost.fetch("https://api.weather.gov/alerts/active?zone=NYZ072", "ua")

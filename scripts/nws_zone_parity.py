@@ -160,6 +160,9 @@ from custom_components.cap_alerts.providers.nws_zones import (
 )
 
 API = "https://api.weather.gov"
+# The most of one reply that is read. The national list scan reads is a few
+# megabytes; a reply that would not end is a failure, not the machine's memory.
+MAX_REPLY_BYTES = 64 * 1024 * 1024
 # An entry's radius and hysteresis unless they are set, and the largest radius
 # the options accept without asking again.
 RADIUS_KM, HYSTERESIS_PCT = 0.0, 50.0
@@ -194,7 +197,10 @@ def get(url: str) -> dict[str, Any]:
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+        body = response.read(MAX_REPLY_BYTES + 1)
+    if len(body) > MAX_REPLY_BYTES:
+        raise ValueError(f"reply larger than {MAX_REPLY_BYTES} bytes")
+    return json.loads(body)
 
 
 def load_dataset(path: str) -> ZoneSet:

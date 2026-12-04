@@ -60,10 +60,16 @@ import statistics
 import sys
 import time
 import urllib.request
+import zlib
 from pathlib import Path
 from typing import Any
 
 API = "https://api.weather.gov"
+# The most of one reply that is read, as received and after decompression.
+# Far above any real reply (the largest measured is under a megabyte), so
+# that a reply that would not end, or would unpack without end, is a failed
+# request and not the machine's memory.
+MAX_REPLY_BYTES = 64 * 1024 * 1024
 RADII_KM = (0.0, 16.0, 100.0, 161.0, 400.0)
 HYSTERESIS_PCT = 50.0
 PAUSE_SECONDS = 0.5
@@ -112,10 +118,16 @@ def load_dataset(code: Any, path: str) -> Any:
 
 
 def request_for(
-    code: Any, zones: Any, lat: float, lon: float, radius: float, seed: int
+    code: Any, zones: Any, lat: float, lon: float, radius: float, seed: int | None
 ) -> tuple[tuple[float, float], float, list[str], float]:
-    """The apparent centre, the request radius, the codes, and the seconds it took."""
-    store = code.LockStore(rng=random.Random(seed))
+    """The apparent centre, the request radius, the codes, and the seconds it took.
+
+    With a seed the offset is the same on every run, which is what makes runs
+    at the public places comparable. Without one it is drawn as the
+    integration draws it, from the system's random source.
+    """
+    rng = random.Random(seed) if seed is not None else random.SystemRandom()
+    store = code.LockStore(rng=rng)
     lock = store.lock_for(
         lat,
         lon,
@@ -265,13 +277,35 @@ def fetch(url: str, user_agent: str) -> tuple[int, bytes]:
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        raw = response.read()
+        raw = response.read(MAX_REPLY_BYTES + 1)
         packed = response.headers.get("Content-Encoding", "").lower() == "gzip"
-    return len(raw), gzip.decompress(raw) if packed else raw
+    if len(raw) > MAX_REPLY_BYTES:
+        raise ValueError(f"reply larger than {MAX_REPLY_BYTES} bytes")
+    return len(raw), _unpacked(raw) if packed else raw
 
 
-def size_it(code: Any, dataset: str, places: list[Place]) -> int:
-    """Print what one poll receives at each place and radius. Returns 0, or 1 if a request failed."""
+def _unpacked(raw: bytes) -> bytes:
+    """A gzip body decompressed, or ``ValueError`` past ``MAX_REPLY_BYTES``."""
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        body = inflater.decompress(raw, MAX_REPLY_BYTES + 1)
+    except zlib.error as err:
+        raise ValueError(f"reply is not gzip: {err}") from None
+    if len(body) > MAX_REPLY_BYTES or inflater.unconsumed_tail:
+        raise ValueError(f"reply larger than {MAX_REPLY_BYTES} bytes decompressed")
+    return body
+
+
+def size_it(
+    code: Any, dataset: str, places: list[Place], *, typed: bool = False
+) -> int:
+    """Print what one poll receives at each place and radius. Returns 0, or 1 if a request failed.
+
+    ``typed`` says the places were typed on the command line. Such a place may
+    not be public, and with a fixed seed its offset could be worked out from
+    this script, and the place from the zones asked about. Its offset is
+    drawn afresh instead, as the integration's is.
+    """
     zones = load_dataset(code, dataset)
     print(f"machine: {_machine()}")
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
@@ -288,7 +322,7 @@ def size_it(code: Any, dataset: str, places: list[Place]) -> int:
     for index, (name, lat, lon) in enumerate(places):
         for radius in RADII_KM:
             _centre, _reach, codes, _took = request_for(
-                code, zones, lat, lon, radius, index
+                code, zones, lat, lon, radius, None if typed else index
             )
             parts = code.matching.split_codes(codes)
             wire = whole = largest = 0
@@ -356,7 +390,7 @@ def main() -> int:
     # A point typed here is shown by its number, so that the table can be
     # passed on without the position in it.
     typed = [(f"point {n}", lat, lon) for n, (_, lat, lon) in enumerate(args.points, 1)]
-    return size_it(code, args.dataset, typed or list(PLACES))
+    return size_it(code, args.dataset, typed or list(PLACES), typed=bool(typed))
 
 
 if __name__ == "__main__":

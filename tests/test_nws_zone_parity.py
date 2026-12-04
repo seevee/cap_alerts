@@ -497,3 +497,33 @@ def test_the_radius_is_taken_from_the_command_line_and_checked(
         with pytest.raises(SystemExit):
             parity.main()
     assert seen == []
+
+
+def test_a_reply_past_the_limit_is_refused_and_one_within_it_is_read(
+    parity, monkeypatch
+):
+    class Reply:
+        def __init__(self, body: bytes) -> None:
+            self.body = body
+
+        def read(self, limit: int = -1) -> bytes:
+            return self.body if limit < 0 else self.body[:limit]
+
+        def __enter__(self) -> Any:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(parity, "MAX_REPLY_BYTES", 100)
+    small = json.dumps({"type": "FeatureCollection", "features": []}).encode()
+    monkeypatch.setattr(
+        parity.urllib.request, "urlopen", lambda _request, timeout: Reply(small)
+    )
+    assert parity.get(f"{parity.API}/alerts/active?area=NY")["features"] == []
+
+    monkeypatch.setattr(
+        parity.urllib.request, "urlopen", lambda _request, timeout: Reply(b" " * 101)
+    )
+    with pytest.raises(ValueError, match="larger than 100 bytes"):
+        parity.get(f"{parity.API}/alerts/active?point=40.7033,-74.017")
