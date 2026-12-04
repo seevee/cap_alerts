@@ -34,6 +34,7 @@ class _Reloads:
 class _Hass:
     def __init__(self) -> None:
         self.config_entries = _Reloads()
+        self.data: dict = {}
 
 
 class _Coordinator:
@@ -249,3 +250,61 @@ def test_config_flow_uses_the_non_reloading_update():
         "let _async_entry_updated decide"
     )
     assert "async_update_and_abort" in source
+
+
+# ---------------------------------------------------------------------------
+# NWS local mode (#316): what was loaded at setup depends on two settings
+# ---------------------------------------------------------------------------
+
+_NWS_TRACKER = {"provider": "nws", "tracker_entity": "device_tracker.someone"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("captured", "options"),
+    [
+        ((False, True), {"local_zones": True}),
+        ((True, True), {"local_zones": False}),
+        ((True, True), {"local_zones": True, "remember_locks": False}),
+        ((True, False), {"local_zones": True}),
+    ],
+)
+async def test_a_change_to_local_mode_or_its_lock_records_reloads(
+    synced_issues, captured, options
+):
+    """The lock records and the zone data are loaded and handed to the
+    provider at setup, so neither setting can be applied in place."""
+    hass = _Hass()
+    hass.data["cap_alerts"] = {"nws_local": {"e1": captured}}
+    entry = _entry(_NWS_TRACKER, options)
+    entry.runtime_data = _Coordinator(_NWS_TRACKER)
+
+    await _async_entry_updated(hass, entry)
+
+    assert hass.config_entries.reloaded == ["e1"]
+    assert entry.runtime_data.refreshed is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"local_zones": True, "radius_km": 250.0},
+        {"local_zones": True, "hysteresis_pct": 15.0},
+        {"local_zones": True, "remember_locks": True, "scan_interval": 120},
+    ],
+)
+async def test_the_radius_and_the_hysteresis_are_applied_without_a_reload(
+    synced_issues, options
+):
+    """Both are read on every poll. A reload would unload the dataset and
+    read it from disk again for nothing."""
+    hass = _Hass()
+    hass.data["cap_alerts"] = {"nws_local": {"e1": (True, True)}}
+    entry = _entry(_NWS_TRACKER, options)
+    entry.runtime_data = _Coordinator(_NWS_TRACKER)
+
+    await _async_entry_updated(hass, entry)
+
+    assert hass.config_entries.reloaded == []
+    assert entry.runtime_data.refreshed is True
