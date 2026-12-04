@@ -145,7 +145,8 @@ def retirement_time(alert: CAPAlert, conventions: SourceConventions) -> datetime
     one; an ``ends`` earlier than ``expires`` therefore wins outright. An
     alert with no parseable ``expires`` has no retirement time whatever its
     ``ends``, and one the row's ``grace_exempt`` hook names keeps its plain
-    ``expires``.
+    ``expires``. So does one whose ``expires`` is too late to add the grace
+    to.
 
     This is the cutoff for an alert the source still lists
     (``normalize._compute_phase``). An alert that has left the feed is the
@@ -158,7 +159,13 @@ def retirement_time(alert: CAPAlert, conventions: SourceConventions) -> datetime
         return expires_at
     if conventions.grace_exempt is not None and conventions.grace_exempt(alert):
         return expires_at
-    cutoff = expires_at + conventions.expires_grace
+    try:
+        cutoff = expires_at + conventions.expires_grace
+    except OverflowError:
+        # An ``expires`` so near the last date there is that the grace runs
+        # past it (issue #483). Nothing follows such a time, so it stands as
+        # its own cutoff, and an earlier ``ends`` still wins below.
+        cutoff = expires_at
     ends_at = parse_instant(alert.ends or "")
     if ends_at is not None and ends_at < cutoff:
         return ends_at
