@@ -804,6 +804,47 @@ async def test_starts_honours_an_offset_before(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("onset", "offset_type"),
+    [
+        (datetime(9999, 12, 31, 23, 30, tzinfo=timezone.utc), "after"),
+        (datetime(1, 1, 1, 0, 30, tzinfo=timezone.utc), "before"),
+    ],
+)
+async def test_starts_survives_an_onset_the_offset_carries_off_the_calendar(
+    hass,
+    aioclient_mock,
+    enable_custom_integrations,
+    freezer,
+    caplog,
+    onset,
+    offset_type,
+):
+    """The sum overflowed: the trigger failed to set up, for every alert."""
+    entry, _ = await _setup_timed(
+        hass, aioclient_mock, freezer, onset=onset, expires=NOW + timedelta(days=1)
+    )
+    fired = await _arm_timed(
+        hass, entry, "incident_started", offset={"hours": 1}, offset_type=offset_type
+    )
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+    # The trigger is set up all the same: a revision with a real onset fires.
+    moved = NOW + timedelta(hours=6)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(FEED, text=_atom(CAP_B))
+    aioclient_mock.get(
+        CAP_B,
+        text=_timed_xml("urn:oid:B", onset=moved, expires=NOW + timedelta(days=1)),
+    )
+    await _poll(hass, freezer)
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+    assert fired == []
+    await _advance_to(hass, freezer, moved + timedelta(hours=1, seconds=1))
+    assert len(fired) == 1
+
+
+@pytest.mark.asyncio
 async def test_starts_rearms_when_a_revision_moves_the_onset(
     hass, aioclient_mock, enable_custom_integrations, freezer
 ):

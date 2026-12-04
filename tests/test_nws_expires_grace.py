@@ -100,6 +100,45 @@ def test_without_ends_the_grace_is_uncapped(alert_factory):
     assert retirement_time(alert, conventions_for("nws")) == T0 + NWS_EXPIRES_GRACE
 
 
+@pytest.mark.parametrize(
+    "expires",
+    [
+        "9999-12-31T18:00:00+00:00",
+        "9999-12-31T23:00:00+00:00",
+        "9999-12-31T18:00:00-05:00",
+        "9999-12-31T23:59:59-12:00",
+    ],
+)
+def test_an_expires_the_grace_would_carry_past_the_last_date_stands(
+    alert_factory, expires
+):
+    """Issue #483: the sum overflowed and one such record failed the poll."""
+    alert = _nws(alert_factory, expires=expires, ends=None)
+    assert retirement_time(alert, conventions_for("nws")) == datetime.fromisoformat(
+        expires
+    )
+
+
+def test_the_last_expires_the_grace_still_fits_gets_it(alert_factory):
+    alert = _nws(alert_factory, expires="9999-12-31T17:59:59+00:00", ends=None)
+    assert retirement_time(alert, conventions_for("nws")) == datetime(
+        9999, 12, 31, 23, 59, 59, tzinfo=UTC
+    )
+
+
+def test_ends_still_caps_an_expires_too_late_for_the_grace(alert_factory):
+    ends = T0 + timedelta(hours=1)
+    alert = _nws(alert_factory, expires="9999-12-31T23:00:00+00:00", ends=_iso(ends))
+    assert retirement_time(alert, conventions_for("nws")) == ends
+
+
+def test_a_record_with_such_an_expires_normalizes(alert_factory):
+    [alert] = normalize_alerts(
+        [_nws(alert_factory, expires="9999-12-31T23:00:00+00:00", ends=None)]
+    )
+    assert alert.phase == "new"
+
+
 @pytest.mark.parametrize("action", ["UPG", "CAN"])
 def test_a_message_that_ends_its_event_gets_no_grace(alert_factory, action):
     # Measured 2026-12-01: four upgraded Gale Watches stayed listed for about
