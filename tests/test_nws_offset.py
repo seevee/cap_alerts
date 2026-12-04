@@ -450,12 +450,13 @@ def _reaching(
     rows: list[list[float]], lat: float, lon: float, hold: float, need: float = 0.0
 ) -> list[int]:
     """Every record within the asker's hold of the position whose offset range
-    is wide enough for the asker, by a plain pass."""
+    is wide enough for the asker, by a plain pass. The hold is the one the
+    store goes by, rounded up to the ten metres a record keeps."""
+    reach = math.ceil(round(hold * 100.0, 6)) / 100.0 + SLACK_KM
     return [
         i
         for i, row in enumerate(rows)
-        if haversine_km(lat, lon, row[0], row[1]) <= hold + SLACK_KM
-        and row[5] >= need - 0.01
+        if haversine_km(lat, lon, row[0], row[1]) <= reach and row[5] >= need - 0.01
     ]
 
 
@@ -1813,3 +1814,18 @@ def test_two_entries_polling_at_once_in_one_place_draw_once():
     for attempt in range(20):
         store, centres = _polled_together(attempt)
         assert len(store) == 1 and len(set(centres)) == 1 and len(centres) == 6
+
+
+def test_a_position_at_the_edge_of_the_hold_is_inside_the_request_from_its_record():
+    """A hold that is not a whole number of ten metres (16 km at 4.9%, 0.784
+    km) is rounded up, not down. The record then reports the hold it was
+    chosen by, so a position it serves at the very edge of that hold is
+    still covered by the request worked out from it."""
+    store = LockStore(rng=random.Random(1))
+    first = store.lock_for(40.7, -74.0, radius_km=16.0, hysteresis_pct=4.9, today=1)
+    assert first.hold_km == 0.79
+    lat, lon = displaced(first.lat, first.lon, 0.7934, 90.0)
+    lock = store.lock_for(lat, lon, radius_km=16.0, hysteresis_pct=4.9, today=1)
+    assert lock == first
+    assert haversine_km(lat, lon, lock.lat, lock.lon) <= lock.hold_km + SLACK_KM
+    assert haversine_km(lat, lon, *lock.centre) + 16.0 <= lock.request_radius_km(16.0)

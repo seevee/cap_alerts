@@ -93,7 +93,7 @@ import secrets
 import threading
 from array import array
 from dataclasses import dataclass
-from math import asin, atan2, cos, degrees, floor, pi, radians, sin, sqrt
+from math import asin, atan2, ceil, cos, degrees, floor, pi, radians, sin, sqrt
 from typing import Any, Final, Protocol
 
 from .nws_zones import EARTH_RADIUS_KM, KM_PER_DEGREE, haversine_km
@@ -447,9 +447,14 @@ class LockStore:
         # No longer than the longest hold a record at the smallest offset
         # limit may have, or the record made would be refused when read back.
         longest = OFFSET_HIGH_FLOOR_KM * 100.0 / OFFSET_HIGH_PCT
-        hold = max(
-            hold_km(radius_km, hysteresis_pct),
-            _checked(min_hold_km, 0.0, longest, "min_hold_km"),
+        # Rounded up to the ten metres a record keeps, so that the hold the
+        # record reports is the one it was chosen by: a position at the edge
+        # of the hold is then inside the request radius worked out from it.
+        hold = _hundredths_up(
+            max(
+                hold_km(radius_km, hysteresis_pct),
+                _checked(min_hold_km, 0.0, longest, "min_hold_km"),
+            )
         )
         day = _day(today)
         who = _owner(owner)
@@ -822,6 +827,15 @@ class LockStore:
             f"{len(store)} record(s) recovered from it"
         )
         return store, f"{report}; {problem}" if problem else report
+
+
+def _hundredths_up(value: float) -> float:
+    """``value`` rounded up to two decimal places.
+
+    Rounded to six places first, so that a value a float stores a hair above
+    a whole number of hundredths is not taken up to the next one.
+    """
+    return ceil(round(value * 100.0, 6)) / 100.0
 
 
 def _owner(owner: Any) -> str:
