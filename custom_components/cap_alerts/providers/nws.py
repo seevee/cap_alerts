@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import fields, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 from ..const import CONF_GPS_LOC, CONF_ZONE_ID
 from ..conventions import (
@@ -39,7 +43,31 @@ NWS_ZONES_BASE = "https://api.weather.gov/zones"
 # decimal places are answered with a 301 to the rounded form, so callers round
 # first. See ``async_validate_config``.
 NWS_POINTS_BASE = "https://api.weather.gov/points"
+_NWS_HOST = "api.weather.gov"
 MAX_PAGINATION_FOLLOWS = 5
+# The most one query may hold, over all its pages. The largest single reply
+# measured, on 1 December 2026, was 196 alerts in 0.74 MB. Parsed, JSON can
+# take more than twenty times its size in memory, so this is kept near what
+# is real: a reply past it is not read to its end.
+MAX_REPLY_BYTES = 8 * 1024 * 1024
+_REPLY_CHUNK = 64 * 1024
+# How many times one request may be sent on to another address of the
+# service before it is given up.
+_MAX_REDIRECTS = 3
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
+# How much of a text the service sent is repeated in a failure message.
+_QUOTED_CHARS = 200
+
+# What reading a record that is not shaped as an alert can raise.
+_UNREADABLE = (
+    AttributeError,
+    IndexError,
+    KeyError,
+    OverflowError,
+    RecursionError,
+    TypeError,
+    ValueError,
+)
 
 # How far back the cancellation lookup reaches. It only has to cover the gap
 # between an alert leaving the active endpoint and the next reconciliation, so
@@ -154,6 +182,171 @@ def _parameters(props: dict[str, Any]) -> dict[str, Any] | None:
     return merged or None
 
 
+def _names_an_alert(feature: Any) -> bool:
+    """Whether a record is at least an alert: an id and an event, as text.
+
+    A record without them is damage, and the parser would turn it into an
+    alert with nothing in it.
+    """
+    props = feature.get("properties") if isinstance(feature, dict) else None
+    if not isinstance(props, dict):
+        return False
+    ident, event = props.get("id"), props.get("event")
+    return (
+        isinstance(ident, str)
+        and bool(ident.strip())
+        and isinstance(event, str)
+        and bool(event.strip())
+    )
+
+
+# The fields of an alert that are text. The parser copies them from the
+# record as they come.
+_TEXT_FIELDS = tuple(
+    field.name for field in fields(CAPAlert) if field.type in ("str", "str | None")
+)
+
+
+def _text_is_text(alert: CAPAlert) -> bool:
+    """Whether every text field of a parsed alert holds text, or nothing.
+
+    A record with a list or a number where its event or its sender should
+    be parses, and then fails the stages after parsing, which sort and group
+    alerts by those fields: one such record would fail the poll. The same
+    goes for the lists of text an alert carries: the alerts it refers to,
+    which the store looks alerts up by, and its geocodes.
+    """
+    if not all(
+        value is None or isinstance(value, str)
+        for value in (getattr(alert, name) for name in _TEXT_FIELDS)
+    ):
+        return False
+    if not all(isinstance(reference, str) for reference in alert.references):
+        return False
+    return all(
+        isinstance(scheme, str) and all(isinstance(code, str) for code in codes)
+        for scheme, codes in alert.geocodes.items()
+    )
+
+
+def _is_position(value: Any) -> bool:
+    """Whether a value is a longitude and a latitude, as finite numbers."""
+    return (
+        isinstance(value, list)
+        and len(value) >= 2
+        and all(
+            isinstance(part, (int, float))
+            and not isinstance(part, bool)
+            and math.isfinite(part)
+            for part in value[:2]
+        )
+    )
+
+
+def _all(values: Any, test: Callable[[Any], bool]) -> bool:
+    return isinstance(values, list) and all(test(value) for value in values)
+
+
+def _is_ring_list(value: Any) -> bool:
+    return _all(value, lambda ring: _all(ring, _is_position))
+
+
+# How the coordinates of each kind of geometry are laid out.
+_GEOMETRY_SHAPES: dict[str, Callable[[Any], bool]] = {
+    "Point": _is_position,
+    "MultiPoint": lambda value: _all(value, _is_position),
+    "LineString": lambda value: _all(value, _is_position),
+    "Polygon": _is_ring_list,
+    "MultiPolygon": lambda value: _all(value, _is_ring_list),
+}
+
+
+def _usable_geometry(geometry: Any) -> bool:
+    """Whether a record's geometry can be handed on as it is.
+
+    The stages after the provider take a geometry's bounds and store it for
+    the map. One that is not an object, or whose coordinates are not laid
+    out as its type says, would fail there, after the record had been read.
+    A kind of geometry not listed is handed on untouched, as before.
+    """
+    if geometry is None:
+        return True
+    if not isinstance(geometry, dict) or not isinstance(geometry.get("type"), str):
+        return False
+    shape = _GEOMETRY_SHAPES.get(geometry["type"])
+    coordinates = geometry.get("coordinates")
+    if shape is None:
+        return coordinates is None or isinstance(coordinates, list)
+    return shape(coordinates)
+
+
+def _read_record(feature: Any) -> CAPAlert | None:
+    """One record of a reply as an alert, or ``None`` if it cannot be read.
+
+    A record that is not an alert at all, one the parser cannot take, and
+    one with a list or a number where text belongs are each set aside. The
+    records around it are read as usual: a reply is many alerts, and one
+    that cannot be read says nothing about the others.
+
+    A record that is an alert in every other way but carries a geometry
+    that cannot be used is kept, without the geometry: where it applies is
+    still told by its zones.
+    """
+    if not _names_an_alert(feature):
+        return None
+    try:
+        alert = _parse_feature(feature)
+    except _UNREADABLE:
+        return None
+    if not _text_is_text(alert):
+        return None
+    if not _usable_geometry(alert.geometry):
+        alert = replace(alert, geometry=None)
+    return alert
+
+
+def _on_service(address: URL) -> bool:
+    """Whether an address is on the service's own host, over https."""
+    return (
+        address.scheme == "https"
+        and address.host == _NWS_HOST
+        and address.user is None
+        and address.password is None
+        and address.explicit_port in (None, 443)
+    )
+
+
+def _next_page(pagination: Any) -> str | None:
+    """The address of a reply's next page, or ``None`` when there is none.
+
+    Raises ``ProviderError`` for a next page that is not on the service's
+    own host over https: the pages of one reply come from where the first
+    one did. The message does not repeat the address.
+    """
+    following = pagination.get("next") if isinstance(pagination, dict) else None
+    if not isinstance(following, str) or not following.strip():
+        return None
+    try:
+        address = URL(following.strip())
+        ours = _on_service(address)
+    except (TypeError, ValueError):
+        ours = False
+    if not ours:
+        raise ProviderError("NWS API named a next page that is not on its own host")
+    # The address as it was read, so that what is asked for is what was checked.
+    return str(address)
+
+
+def _quoted(value: Any) -> str:
+    """A text the service sent, cut short, for a failure message."""
+    text = value if isinstance(value, str) else type(value).__name__
+    if len(text) > _QUOTED_CHARS:
+        text = text[:_QUOTED_CHARS] + "…"
+    # It goes into a log line and a diagnostics field: nothing in it may
+    # start a new line or move the cursor.
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
 def _parse_feature(feature: dict[str, Any]) -> CAPAlert:
     """Parse a single GeoJSON feature into a CAPAlert."""
     props = feature.get("properties", {})
@@ -234,6 +427,11 @@ class NWSProvider:
         # alert by then: emitting a late cancellation past that point would
         # fire a second, unpaired ``incident_removed``.
         self._tracked: dict[str, str] = {}
+        # Whether the last poll set records aside, so that a run of such polls
+        # is reported once and not on every poll.
+        self._unreadable = False
+        # The size of the page last read, for the ceiling over a whole query.
+        self._page_bytes = 0
 
     @property
     def name(self) -> str:
@@ -327,18 +525,10 @@ class NWSProvider:
         if not url:
             return []
 
-        alerts: list[CAPAlert] = []
-        follows = 0
-
-        while url and follows <= MAX_PAGINATION_FOLLOWS:
-            data = await self._fetch_page(session, url, user_agent=user_agent)
-            for feature in data.get("features", []):
-                alerts.append(_parse_feature(feature))
-
-            # Follow pagination
-            pagination = data.get("pagination", {})
-            url = pagination.get("next")
-            follows += 1
+        features = await self._features(session, url, user_agent=user_agent)
+        read = [_read_record(feature) for feature in features]
+        alerts = [alert for alert in read if alert is not None]
+        self._set_aside(len(read) - len(alerts))
 
         # Test and Exercise products go before the re-issue merge and the
         # store's reference matching, so a drill cannot fold into, end, or
@@ -437,12 +627,61 @@ class NWSProvider:
             _LOGGER.debug("nws: cancellation lookup failed, retaining alerts: %s", err)
             return []
 
+        found = data.get("features")
+        if not isinstance(found, list):
+            _LOGGER.debug("nws: cancellation lookup returned no list, retaining alerts")
+            return []
         out: list[CAPAlert] = []
-        for feature in data.get("features", []):
-            alert = _parse_feature(feature)
+        for feature in found:
+            alert = _read_record(feature)
+            if alert is None:
+                # A record that cannot be read ends nothing, and does not
+                # stop the cancellations that can be read from ending theirs.
+                continue
             if alert.id in previously_tracked and alert.id not in active_ids:
                 out.append(alert)
         return out
+
+    def _set_aside(self, unreadable: int) -> None:
+        """Report records that could not be read, once per run of such polls."""
+        if unreadable and not self._unreadable:
+            _LOGGER.warning(
+                "nws: %d alert record(s) from NWS could not be read and were set "
+                "aside; the alerts that could be read are unaffected",
+                unreadable,
+            )
+        self._unreadable = bool(unreadable)
+
+    async def _features(
+        self,
+        session: aiohttp.ClientSession,
+        url: str,
+        *,
+        user_agent: str | None = None,
+    ) -> list[Any]:
+        """Every record of one query, following its pagination."""
+        features: list[Any] = []
+        follows = 0
+        received = 0
+        next_url: str | None = url
+        while next_url and follows <= MAX_PAGINATION_FOLLOWS:
+            self._page_bytes = 0
+            data = await self._fetch_page(session, next_url, user_agent=user_agent)
+            received += self._page_bytes
+            if received > MAX_REPLY_BYTES:
+                raise ProviderError(
+                    f"NWS API reply is larger than {MAX_REPLY_BYTES} bytes"
+                )
+            # A reply with no list at all is not a reply with an empty one.
+            found = data.get("features")
+            if not isinstance(found, list):
+                # Reported, not read as "no alerts": the store would take
+                # their absence for their end.
+                raise ProviderError("NWS API returned no list of alerts")
+            features.extend(found)
+            next_url = _next_page(data.get("pagination"))
+            follows += 1
+        return features
 
     def _build_url(self, config: Mapping[str, Any]) -> str:
         """Build the NWS active-alerts URL from config."""
@@ -479,25 +718,60 @@ class NWSProvider:
         headers = {"Accept": "application/geo+json"}
         if user_agent:
             headers["User-Agent"] = user_agent
-        async with session.get(url, headers=headers) as resp:
-            if resp.status != 200:
-                # No URL in the message: in GPS and tracker modes it carries the
-                # coordinates, and the message is kept for diagnostics.
-                raise ProviderError(f"NWS API returned {resp.status}")
-            try:
-                data: Any = await resp.json()
-            except ValueError as err:
-                # A truncated or non-JSON body. Raised as ProviderError so the
-                # cancellation lookup's best-effort handler and the coordinator
-                # both see a provider failure rather than an unexpected error.
-                raise ProviderError(f"NWS API returned malformed JSON: {err}") from err
+        body = bytearray()
+        address = URL(url)
+        for _hop in range(_MAX_REDIRECTS + 1):
+            # Redirects are followed here, one at a time, and only to the
+            # service's own host: a request sent on stays where it was sent.
+            async with session.get(
+                address, headers=headers, allow_redirects=False
+            ) as resp:
+                if resp.status in _REDIRECTS:
+                    where = resp.headers.get("Location", "")
+                    try:
+                        ours = bool(where.strip())
+                        address = address.join(URL(where.strip()))
+                        ours = ours and _on_service(address)
+                    except (TypeError, ValueError):
+                        ours = False
+                    if not ours:
+                        raise ProviderError(
+                            "NWS API redirected to an address not on its own host"
+                        )
+                    continue
+                if resp.status != 200:
+                    # No URL in the message: in GPS and tracker modes it carries
+                    # the coordinates, and the message is kept for diagnostics.
+                    raise ProviderError(f"NWS API returned {resp.status}")
+                # Read in pieces and stopped at the ceiling, whatever length
+                # was announced, so the size of a reply is settled before it
+                # is held whole and parsed.
+                async for chunk in resp.content.iter_chunked(_REPLY_CHUNK):
+                    body += chunk
+                    if len(body) > MAX_REPLY_BYTES:
+                        raise ProviderError(
+                            f"NWS API reply is larger than {MAX_REPLY_BYTES} bytes"
+                        )
+                break
+        else:
+            raise ProviderError("NWS API redirected too many times")
+        self._page_bytes = len(body)
+        try:
+            data: Any = json.loads(body)
+        except (ValueError, RecursionError) as err:
+            # A truncated or non-JSON body. Raised as ProviderError so the
+            # cancellation lookup's best-effort handler and the coordinator
+            # both see a provider failure rather than an unexpected error.
+            raise ProviderError(
+                f"NWS API returned malformed JSON: {type(err).__name__}"
+            ) from err
 
         if not isinstance(data, dict):
             raise ProviderError("NWS API returned JSON that is not an object")
         # NWS sometimes returns error objects with 200 status
         if data.get("type") != "FeatureCollection":
-            problem_type = data.get("type", "unknown")
-            detail = data.get("detail", "")
+            problem_type = _quoted(data.get("type", "unknown"))
+            detail = _quoted(data.get("detail", ""))
             raise ProviderError(f"NWS API returned {problem_type}: {detail}")
 
         return data
