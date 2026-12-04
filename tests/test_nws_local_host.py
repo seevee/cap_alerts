@@ -11,8 +11,9 @@ whole to what the parts promise separately:
 * a restart asks NWS exactly what was asked before it, because the lock
   record was written down and is taken up again;
 * without the dataset the entry fails and sends nothing;
-* unloading writes the records and lets go of the dataset, and removing the
-  entry removes the file.
+* unloading writes the records and lets go of the dataset; removing the last
+  entry in local mode keeps the records 90 days, marked with the day, and an
+  entry added again within it takes them up.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from custom_components.cap_alerts.providers.nws_local import (
     local_mode,
 )
 from custom_components.cap_alerts.providers.nws_lock_data import (
+    LOCK_KEEP_DAYS,
     LOCK_SAVE_DELAY,
     LockRecordFile,
 )
@@ -309,7 +311,15 @@ async def test_an_entry_started_out_of_coverage_loads_with_no_alerts(
     assert service.urls == []
 
 
-async def test_unloading_lets_go_of_the_dataset_and_removing_removes_the_file(
+def _stored(storage) -> dict[str, Any]:
+    return json.loads((storage / "cap_alerts.nws_locks").read_text())["data"]
+
+
+def _today() -> int:
+    return dt_util.utcnow().toordinal()
+
+
+async def test_unloading_lets_go_of_the_dataset_and_removing_marks_the_records(
     hass, storage, dataset, service
 ):
     entry = _entry(hass)
@@ -320,16 +330,20 @@ async def test_unloading_lets_go_of_the_dataset_and_removing_removes_the_file(
     await hass.async_block_till_done()
 
     assert not async_get_zone_data(hass).loaded
-    assert _lock_file(storage, entry).exists()
+    kept = _stored(storage)["records"]
+    assert "retired_on" not in _stored(storage)
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert not _lock_file(storage, entry).exists()
+    stored = _stored(storage)
+    assert stored["records"] == kept
+    assert stored["in_force"] == {}
+    assert stored["retired_on"] == _today()
     assert entry.entry_id not in hass.data[DOMAIN]["nws_local"]
-    # No write scheduled before the removal brings the file back after it.
+    # No write scheduled before the removal takes the mark off after it.
     await _after_the_save_delay(hass)
-    assert not _lock_file(storage, entry).exists()
+    assert _stored(storage)["retired_on"] == _today()
 
 
 async def test_two_entries_share_one_dataset_and_one_file_of_records(
@@ -370,7 +384,7 @@ async def test_two_entries_share_one_dataset_and_one_file_of_records(
     assert not async_get_zone_data(hass).loaded
 
 
-async def test_an_entry_removed_gives_up_its_record_and_the_last_takes_the_file(
+async def test_an_entry_removed_gives_up_its_record_and_the_last_marks_the_file(
     hass, storage, dataset, service
 ):
     first = _entry(hass)
@@ -391,11 +405,16 @@ async def test_an_entry_removed_gives_up_its_record_and_the_last_takes_the_file(
     assert stored["in_force"] == {first.entry_id: 0}
     assert len(stored["records"]) == 2  # remembered: the place is not drawn again
 
+    assert "retired_on" not in stored
+
     await hass.config_entries.async_remove(first.entry_id)
     await hass.async_block_till_done()
-    assert not _lock_file(storage, first).exists()
+    stored = _stored(storage)
+    assert stored["in_force"] == {}
+    assert len(stored["records"]) == 2
+    assert stored["retired_on"] == _today()
     await _after_the_save_delay(hass)
-    assert not _lock_file(storage, first).exists()
+    assert _stored(storage)["retired_on"] == _today()
 
 
 async def test_the_fixed_points_are_the_home_the_fixed_entries_and_the_zones(
@@ -671,7 +690,7 @@ async def test_an_entry_is_removed_even_if_the_zone_data_cannot_be(
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
     assert path.is_dir()
     assert "could not be removed" in caplog.text
-    assert not _lock_file(storage, entry).exists()
+    assert _stored(storage)["retired_on"] == _today()
 
 
 # ---------------------------------------------------------------------------
@@ -803,3 +822,137 @@ def test_the_alert_helper_is_the_one_the_provider_tests_use():
     """These tests lean on the provider tests' stand-ins; this keeps the
     lean visible if they change."""
     assert _alert(1, [0])["properties"]["geocode"]["UGC"] == ["NYZ000"]
+
+
+# ---------------------------------------------------------------------------
+# How long the records are kept
+# ---------------------------------------------------------------------------
+
+
+async def _restarted(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """The check made once a run, made again as at the next start."""
+    hass.data[DOMAIN].pop("nws_locks_checked", None)
+    if entry.state is ConfigEntryState.LOADED:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+    else:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_an_entry_removed_and_added_again_asks_from_the_same_centre(
+    hass, storage, dataset, service
+):
+    """Removing an entry and adding it back is part of setting things up. The
+    new entry takes the record up again, so NWS is asked exactly what it was
+    asked before, and the mark goes."""
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    await _after_the_save_delay(hass)
+    asked = sorted(set(service.urls))
+    records = _stored(storage)["records"]
+    await _remove(hass, entry)
+    assert _stored(storage)["retired_on"] == _today()
+
+    again = _other_entry(hass, "nws-local-again", **_OPTIONS)
+    service.urls.clear()
+    await _set_up(hass, again)
+    await _after_the_save_delay(hass)
+
+    assert sorted(set(service.urls)) == asked
+    stored = _stored(storage)
+    assert "retired_on" not in stored
+    assert stored["records"] == records
+    assert stored["in_force"] == {again.entry_id: 0}
+
+
+async def test_turning_local_mode_off_keeps_every_record_without_a_time_limit(
+    hass, storage, dataset, service, freezer
+):
+    """Turned off for a while, to work round something or to try something,
+    and on again later: nothing is lost, nothing is ever marked, and NWS is
+    asked from the same centre as before."""
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    await _after_the_save_delay(hass)
+    asked = sorted(set(service.urls))
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    await _set_up(hass, by_zone)
+    before = _stored(storage)
+
+    # The entry reloads and asks by point; the stand-in service here answers
+    # only by zone, so its state after that is not what is looked at.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "local_zones": False}
+    )
+    await hass.async_block_till_done()
+    assert not local_mode(entry.data, entry.options)[0]
+
+    freezer.move_to(dt_util.utcnow() + timedelta(days=3 * 365))
+    await _restarted(hass, by_zone)
+
+    assert _stored(storage) == before
+
+    service.urls.clear()
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "local_zones": True}
+    )
+    # Left retrying by the stand-in, the entry has no update listener, so it
+    # is reloaded here as a loaded entry would be by the change.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert sorted(set(service.urls)) == asked
+
+
+async def test_marked_records_are_kept_90_days_then_go_at_the_next_start(
+    hass, storage, dataset, service, freezer
+):
+    local = _entry(hass)
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    await _set_up_all(hass, local, by_zone)
+    await _after_the_save_delay(hass)
+    await _remove(hass, local)
+    marked = _stored(storage)["retired_on"]
+    start = dt_util.utcnow()
+
+    assert LOCK_KEEP_DAYS == 90
+    freezer.move_to(start + timedelta(days=89))
+    await _restarted(hass, by_zone)
+    assert _stored(storage)["retired_on"] == marked
+
+    freezer.move_to(start + timedelta(days=90))
+    await _restarted(hass, by_zone)
+    assert not _lock_file(storage, local).exists()
+
+
+async def test_a_disabled_entry_in_local_mode_keeps_the_records_unmarked(
+    hass, storage, dataset, service, freezer
+):
+    """It uses the records when it is enabled again, so removing the other
+    entry is not removing the last one."""
+    local = _entry(hass)
+    resting = _other_entry(hass, "nws-local-resting", _DATA, **_OPTIONS)
+    await _set_up_all(hass, local, resting)
+    await _after_the_save_delay(hass)
+    await hass.config_entries.async_set_disabled_by(
+        resting.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    await _remove(hass, local)
+    assert "retired_on" not in _stored(storage)
+
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    freezer.move_to(dt_util.utcnow() + timedelta(days=3 * 365))
+    await _restarted(hass, by_zone)
+    assert _lock_file(storage, local).exists()
+
+
+async def test_an_installation_that_never_used_local_mode_gets_no_lock_file(
+    hass, storage, service
+):
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    await _set_up(hass, by_zone)
+    await _remove(hass, by_zone)
+    await _after_the_save_delay(hass)
+
+    assert not (storage / "cap_alerts.nws_locks").exists()

@@ -521,3 +521,62 @@ async def test_whatever_is_done_to_the_file_loading_gives_a_store_that_works(
     again, warnings = await _reloaded(hass, caplog)
     assert warnings == []
     assert again.as_dict() == locks.as_dict()
+
+
+# ---------------------------------------------------------------------------
+# The mark left when the last entry in local mode is removed
+# ---------------------------------------------------------------------------
+
+
+def _marked(path: Path, day: Any) -> None:
+    document = json.loads(path.read_text())
+    document["data"]["retired_on"] = day
+    path.write_text(json.dumps(document))
+
+
+@pytest.mark.parametrize(
+    "day", [True, False, 0, -1, 1.5, "738000", None, [738000], 10**9]
+)
+async def test_a_mark_that_is_not_a_day_keeps_the_file(hass, path, freezer, day):
+    """A damaged mark errs on the side of keeping the records."""
+    await _written(hass)
+    _marked(path, day)
+    freezer.move_to(dt_util.utcnow() + timedelta(days=10 * 365))
+
+    assert await nws_lock_data.LockData(hass).async_drop_if_expired() is False
+    assert len(_rows(path)) == 12
+
+
+async def test_a_repaired_file_keeps_its_mark(hass, path, caplog):
+    await _written(hass)
+    document = json.loads(path.read_text())
+    document["data"]["records"][0][0] = "damaged"
+    document["data"]["retired_on"] = 739000
+    path.write_text(json.dumps(document))
+
+    locks, _ = await _reloaded(hass, caplog)
+
+    assert len(locks) == 11
+    stored = json.loads(path.read_text())["data"]
+    assert len(stored["records"]) == 11
+    assert stored["retired_on"] == 739000
+
+
+async def test_the_records_in_use_are_never_dropped(hass, path, freezer):
+    await _written(hass)
+    _marked(path, 1)
+    holder = nws_lock_data.LockData(hass)
+    await holder.async_acquire("entry-a")
+    freezer.move_to(dt_util.utcnow() + timedelta(days=10 * 365))
+
+    assert await holder.async_drop_if_expired() is False
+    stored = json.loads(path.read_text())["data"]
+    assert "retired_on" not in stored  # taken up: the mark went at once
+    assert len(stored["records"]) == 12
+
+
+async def test_with_nothing_to_keep_no_file_is_left(hass, path):
+    holder = nws_lock_data.LockData(hass)
+    await holder.async_forget("entry-a", last=True)
+
+    assert not path.exists()

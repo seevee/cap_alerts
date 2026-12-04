@@ -117,6 +117,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: CAPAlertsConfigEntry) ->
         domain_data["registered"] = True
 
     provider = get_provider(entry.data[CONF_PROVIDER])
+    if not domain_data.get("nws_locks_checked"):
+        # Once a run, at the first entry set up: lock records set aside when
+        # the last entry in local mode was removed go after their time. An
+        # entry in local mode, even a disabled one, keeps them.
+        domain_data["nws_locks_checked"] = True
+        if not any(
+            local_mode(other.data, other.options)[0]
+            for other in hass.config_entries.async_entries(DOMAIN)
+        ):
+            await async_get_lock_data(hass).async_drop_if_expired()
     # NWS local mode (#316): the entry's lock records and the zone dataset,
     # in place before the first poll. Captured here, so a change to either
     # value reloads the entry (``_async_entry_updated``).
@@ -238,9 +248,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     was_local = local_mode(entry.data, entry.options)[0]
     still_used = any(local_mode(other.data, other.options)[0] for other in others)
     # The lock records of the entries in local mode (#316), one file for all
-    # of them. An entry that goes gives up its record in force. The file
-    # goes with the last of them: the records give the area away, so they do
-    # not outlive the entries that used them.
+    # of them. An entry that goes gives up its record in force, and the
+    # records stay for an entry added again. With the last of them the file
+    # is marked with the day and kept 90 days (``nws_lock_data.py``).
     if not still_used:
         await async_get_lock_data(hass).async_forget(entry.entry_id, last=True)
     elif was_local:

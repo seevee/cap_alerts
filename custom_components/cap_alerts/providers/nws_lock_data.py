@@ -30,11 +30,24 @@ Whenever anything was left out, the repaired set is written back at once,
 so the file on disk is whole again, and one warning says what was done. The
 warning carries counts and never a record: the records give the area away.
 Nothing here raises for anything in the file.
+
+The records are a history that cannot be drawn again, and people remove and
+add entries, or turn local mode off for a while, while they set things up.
+So the file is kept:
+
+* while any entry is in local mode, whether it is loaded or not;
+* without a time limit when local mode is turned off, since it may be turned
+  on again;
+* for ``LOCK_KEEP_DAYS`` after the last entry in local mode is removed,
+  marked with the day. An entry in local mode set up within that time takes
+  the records up again and the mark goes. After it, the file is deleted the
+  next time the integration starts with no entry in local mode.
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import json
 import logging
 import os
@@ -44,6 +57,7 @@ from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from .nws_offset import STORE_VERSION, LockStore
@@ -58,6 +72,13 @@ LOCK_SAVE_DELAY: Final = 10  # seconds
 # 20,000 records are a little over a megabyte as written. Nothing longer than
 # this is read, so a wrong or runaway file cannot ask for more memory.
 MAX_LOCK_FILE_BYTES: Final = 8 * 1024 * 1024
+# How long the records are kept after the last entry in local mode is
+# removed: long enough to remove an entry and add it back, or to come back to
+# local mode after a season without it.
+LOCK_KEEP_DAYS: Final = 90
+# The key the day of that removal is written under, beside the records. Day
+# numbers are proleptic Gregorian ordinals, as the records' own are.
+_RETIRED: Final = "retired_on"
 
 
 def _joined(*problems: str | None) -> str | None:
@@ -65,35 +86,54 @@ def _joined(*problems: str | None) -> str | None:
     return "; ".join(said) if said else None
 
 
-def _parse(text: str, remember: bool) -> tuple[LockStore, str | None]:
-    """The records in a file's text, repaired as far as they can be."""
+def _retired_day(data: dict[str, Any]) -> int | None:
+    """The day the last entry in local mode was removed, if the file says one.
+
+    Anything but a plausible day reads as no mark, so the file is kept.
+    """
+    day = data.get(_RETIRED)
+    if isinstance(day, bool) or not isinstance(day, int):
+        return None
+    if not 1 <= day <= dt.date.max.toordinal():
+        return None
+    return day
+
+
+def _parse(text: str, remember: bool) -> tuple[LockStore, str | None, int | None]:
+    """The records in a file's text, repaired as far as they can be, and the
+    day the file was set aside on, if it was."""
     try:
         document = json.loads(text)
     except (ValueError, RecursionError):
-        return LockStore.salvage(text, remember=remember)
+        return (*LockStore.salvage(text, remember=remember), None)
     data = document.get("data") if isinstance(document, dict) else None
     if not isinstance(data, dict):
-        return LockStore.salvage(text, remember=remember)
+        return (*LockStore.salvage(text, remember=remember), None)
+    retired = _retired_day(data)
     version = data.get("version")
     if isinstance(version, bool) or not isinstance(version, int):
-        return LockStore.salvage(text, remember=remember)
+        return (*LockStore.salvage(text, remember=remember), retired)
     if version != STORE_VERSION and version <= 0:
-        return LockStore.salvage(text, remember=remember)
+        return (*LockStore.salvage(text, remember=remember), retired)
     if version == STORE_VERSION and not isinstance(data.get("records"), list):
-        return LockStore.salvage(text, remember=remember)
+        return (*LockStore.salvage(text, remember=remember), retired)
     # This version's document, read record by record; or a newer version's,
     # which is reported and not guessed at.
-    return LockStore.from_dict(data, remember=remember)
+    return (*LockStore.from_dict(data, remember=remember), retired)
 
 
-def _unread(remember: bool, problem: str) -> tuple[LockStore, str | None, bool]:
+_Loaded = tuple[LockStore, str | None, bool, int | None]
+
+
+def _unread(remember: bool, problem: str) -> _Loaded:
     """No records, for a file that was not read. It is not rewritten: what has
     not been seen may be whole."""
-    return LockStore(remember=remember), f"{problem}; starting empty", False
+    return LockStore(remember=remember), f"{problem}; starting empty", False, None
 
 
-def _load(path: Path, remember: bool) -> tuple[LockStore, str | None, bool]:
-    """Read one file. Returns the records, what was wrong, and whether to rewrite.
+def _load(path: Path, remember: bool) -> _Loaded:
+    """Read one file. Returns the records, what was wrong, whether to rewrite,
+    and the day the file was set aside on, if it was.
 
     Runs in the executor: it reads the disk, and a full file takes a moment
     to check.
@@ -105,7 +145,7 @@ def _load(path: Path, remember: bool) -> tuple[LockStore, str | None, bool]:
     try:
         descriptor = os.open(path, flags)
     except FileNotFoundError:
-        return LockStore(remember=remember), None, False
+        return LockStore(remember=remember), None, False, None
     except OSError as err:
         return _unread(remember, f"the file could not be opened ({type(err).__name__})")
     try:
@@ -126,8 +166,9 @@ def _load(path: Path, remember: bool) -> tuple[LockStore, str | None, bool]:
         oversize = (
             "the file is larger than any lock record file, so only its start was read"
         )
-    locks, problem = _parse(stored.decode("utf-8", "replace"), remember)
-    return locks, _joined(oversize, problem), locks.changed or oversize is not None
+    locks, problem, retired = _parse(stored.decode("utf-8", "replace"), remember)
+    rewrite = locks.changed or oversize is not None
+    return locks, _joined(oversize, problem), rewrite, retired
 
 
 class LockRecordFile:
@@ -144,6 +185,8 @@ class LockRecordFile:
             atomic_writes=True,
         )
         self._scheduled = False
+        # The day the file was set aside on, as last read; None if it was not.
+        self.retired_on: int | None = None
 
     async def async_load(self, *, remember: bool = True) -> LockStore:
         """The lock records, repaired if the file needed it. Never raises.
@@ -153,9 +196,10 @@ class LockRecordFile:
         remembered is then decided by the entries that claim the store. A
         repaired set is written back before this returns.
         """
-        locks, problem, rewrite = await self._hass.async_add_executor_job(
+        locks, problem, rewrite, retired = await self._hass.async_add_executor_job(
             _load, Path(self._store.path), remember
         )
+        self.retired_on = retired
         if problem is not None:
             _LOGGER.warning(
                 "NWS lock records in %s: %s. %d record(s) in use",
@@ -164,8 +208,16 @@ class LockRecordFile:
                 len(locks),
             )
         if rewrite:
-            await self._store.async_save(locks.as_dict())
+            # A repaired file keeps its mark: repairing it is not using it.
+            await self._store.async_save(self._document(locks, retired))
         return locks
+
+    @staticmethod
+    def _document(locks: LockStore, retired: int | None) -> dict[str, Any]:
+        document = locks.as_dict()
+        if retired is not None:
+            document[_RETIRED] = retired
+        return document
 
     @callback
     def async_save_if_changed(self, locks: LockStore) -> bool:
@@ -194,8 +246,16 @@ class LockRecordFile:
             self._scheduled = False
             await self._store.async_save(locks.as_dict())
 
+    async def async_retire(self, locks: LockStore, today: int) -> None:
+        """Write the records marked with the day the last entry in local mode
+        was removed on. A write still waiting is overtaken by this one."""
+        self._scheduled = False
+        self.retired_on = today
+        await self._store.async_save(self._document(locks, today))
+
     async def async_remove(self) -> None:
-        """Delete the file, when the last entry in local mode is removed."""
+        """Delete the file."""
+        self.retired_on = None
         await self._store.async_remove()
 
 
@@ -216,10 +276,19 @@ class LockData:
         self._reading = asyncio.Lock()
 
     async def async_acquire(self, entry_id: str) -> LockStore:
-        """The shared records, for an entry being set up. Never raises for the file."""
+        """The shared records, for an entry being set up. Never raises for the file.
+
+        A file set aside when the last entry in local mode was removed is in
+        use again: it is written back at once without its mark, so it is
+        kept from now on as any file in use is.
+        """
         async with self._reading:
             if self._locks is None:
                 self._locks = await self._file.async_load()
+                if self._file.retired_on is not None:
+                    self._file.retired_on = None
+                    self._locks.changed = True
+                    await self._file.async_save_now(self._locks)
             self._holders.add(entry_id)
             return self._locks
 
@@ -245,21 +314,43 @@ class LockData:
     async def async_forget(self, entry_id: str, *, last: bool) -> None:
         """An entry is removed for good.
 
-        Its record in force is given up. When it was the last entry in local
-        mode the file goes too: the records give the area away, so they do
-        not outlive the entries that used them.
+        Its record in force is given up; the records stay, for an entry
+        added again at the same place. When it was the last entry in local
+        mode, the file is marked with the day and kept ``LOCK_KEEP_DAYS``
+        (``async_drop_if_expired``). A file with no records is not kept.
         """
         async with self._reading:
             self._holders.discard(entry_id)
-            if last:
-                self._locks = None
-                await self._file.async_remove()
-                return
             locks = self._locks
             if locks is None:
                 locks = await self._file.async_load()
             locks.forget(entry_id)
-            await self._file.async_save_now(locks)
+            if not last:
+                await self._file.async_save_now(locks)
+                return
+            self._locks = None
+            if not len(locks):
+                await self._file.async_remove()
+                return
+            await self._file.async_retire(locks, dt_util.utcnow().toordinal())
+
+    async def async_drop_if_expired(self) -> bool:
+        """Delete a file set aside ``LOCK_KEEP_DAYS`` ago or more. Say whether it was.
+
+        For the integration's start, when no entry is in local mode. A file
+        not marked, as when local mode was only turned off, is never deleted.
+        """
+        async with self._reading:
+            if self._locks is not None or self._holders:
+                return False
+            await self._file.async_load()
+            retired = self._file.retired_on
+            if retired is None:
+                return False
+            if dt_util.utcnow().toordinal() - retired < LOCK_KEEP_DAYS:
+                return False
+            await self._file.async_remove()
+            return True
 
 
 _DATA_KEY: Final = "nws_lock_data"
