@@ -107,7 +107,7 @@ custom_components/cap_alerts/
     geometry.py           # shared CAP shapes → GeoJSON; polygon/point selection, zero-radius circles
     gps.py                # shared GPS-mode helpers: lat,lon parsing, ray-cast point-in-polygon, rings off a CAPAlert geometry
     <name>_conventions.py # one per provider: its SourceConventions row(s), the helpers the row references, its icon classifier, exposed as the CONVENTIONS mapping the provider declares
-    nws.py                # NWS GeoJSON API — zone/GPS/tracker
+    nws.py                # NWS GeoJSON API — zone/GPS/tracker. Every reply is read record by record (_read_record: one that cannot be read is set aside with one warning per run of such polls, never failing the poll; a geometry that cannot be used is dropped and the alert kept), its pages and any redirect are followed only on api.weather.gov over https (_next_page, _on_service), and a query is read in pieces to MAX_REPLY_BYTES over all its pages before it is parsed
     eccc.py               # Environment Canada NAAD Atom feed (GeoRSS host union + CAP bodies); the index download and its parse are shared by the entries on a session (#420)
     eccc_ingest.py        # NAADIngest (PushIngest): the live document set, admission, heartbeat rebuilds, reconnect/resync backfill, repository recovery (#164)
     naad_stream.py        # NAAD TLS streaming transport: frame reassembly, heartbeats, watchdog, reconnect/backoff — no alert semantics
