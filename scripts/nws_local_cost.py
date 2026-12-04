@@ -70,7 +70,7 @@ API = "https://api.weather.gov"
 # that a reply that would not end, or would unpack without end, is a failed
 # request and not the machine's memory.
 MAX_REPLY_BYTES = 64 * 1024 * 1024
-RADII_KM = (0.0, 16.0, 100.0, 161.0, 400.0)
+RADII_KM = (0.0, 16.0, 100.0, 160.0, 400.0)
 HYSTERESIS_PCT = 50.0
 PAUSE_SECONDS = 0.5
 PLACES: tuple[tuple[str, float, float], ...] = (

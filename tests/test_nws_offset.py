@@ -33,7 +33,6 @@ from hypothesis.stateful import RuleBasedStateMachine, rule
 from custom_components.cap_alerts.providers import nws_offset
 from custom_components.cap_alerts.providers.nws_offset import (
     MAX_RECORDS,
-    MILE_KM,
     MIN_HOLD_KM,
     OFFSET_HIGH_FLOOR_KM,
     OFFSET_LOW_FLOOR_KM,
@@ -87,13 +86,14 @@ def test_the_offset_is_15_to_35_percent_of_a_large_radius():
     assert offset_range_km(400.0) == pytest.approx((60.0, 140.0))
 
 
-def test_below_100_miles_the_offset_is_15_to_35_miles():
-    """A percentage of a small radius hides little, so the range has a floor."""
-    floor = (15 * MILE_KM, 35 * MILE_KM)
-    assert (OFFSET_LOW_FLOOR_KM, OFFSET_HIGH_FLOOR_KM) == pytest.approx(floor)
-    for radius in (0.0, 16.0, 100.0, 100 * MILE_KM):
+def test_below_160_km_the_offset_is_24_to_56_km():
+    """A percentage of a small radius hides little, so the range has a floor,
+    in the same 15 to 35 proportion, and the two meet at a radius of 160 km."""
+    floor = (24.0, 56.0)
+    assert (OFFSET_LOW_FLOOR_KM, OFFSET_HIGH_FLOOR_KM) == floor
+    for radius in (0.0, 16.0, 100.0, 160.0):
         assert offset_range_km(radius) == pytest.approx(floor)
-    low, high = offset_range_km(100 * MILE_KM + 10)
+    low, high = offset_range_km(160.0 + 10)
     assert low > floor[0]
     assert high > floor[1]
 
@@ -413,9 +413,9 @@ def test_the_minimum_does_not_shorten_a_longer_hold_and_enlarges_the_request():
     )
 
 
-@pytest.mark.parametrize("minimum", [-0.1, 161.0, float("nan"), "8", None, True])
+@pytest.mark.parametrize("minimum", [-0.1, 160.01, float("nan"), "8", None, True])
 def test_a_minimum_hold_that_is_not_usable_is_refused(minimum):
-    """Above 160.9 km a record made at a small radius would not be accepted
+    """Above 160 km a record made at a small radius would not be accepted
     back when the store is read."""
     store = _store()
     with pytest.raises(ValueError, match="min_hold_km"):
@@ -661,7 +661,7 @@ def _five_round_trips(store: LockStore, radius: float, pct: float, minimum: floa
     return trips
 
 
-_SETTINGS = [(160.9, 15.0), (100.0, 50.0), (16.0, 10.0), (5.0, 50.0)]
+_SETTINGS = [(160.0, 15.0), (100.0, 50.0), (16.0, 10.0), (5.0, 50.0)]
 
 
 @pytest.mark.parametrize(("radius", "pct"), _SETTINGS)
@@ -950,7 +950,7 @@ def test_a_stored_and_reloaded_store_gives_the_same_requests():
     lat=st.floats(-90.0, 90.0),
     lon=st.floats(-180.0, 180.0),
     seed=st.integers(0, 10_000),
-    minimum=st.one_of(st.just(0.0), st.just(8.0), st.floats(0.0, 160.9)),
+    minimum=st.one_of(st.just(0.0), st.just(8.0), st.floats(0.0, 160.0)),
 )
 @settings(max_examples=400)
 def test_every_record_this_module_makes_is_one_it_accepts_back(
@@ -1029,7 +1029,7 @@ def test_a_store_written_with_remembering_on_is_cut_to_the_record_in_force():
     assert _at(loaded, *_north(200.0)) == before[-1]
 
 
-_GOOD = [40.7033, -74.017, 50.0, 30.0, 123.4, 56.33, DAY]
+_GOOD = [40.7033, -74.017, 50.0, 30.0, 123.4, 56.0, DAY]
 
 
 @pytest.mark.parametrize(
@@ -1094,11 +1094,11 @@ def _with(position: int, value: Any) -> list[Any]:
         [0, 0, 0, 0, 0, 0, 0],
         _with(3, 0.0),
         _with(3, 1.0),  # an offset smaller than any that could be drawn
-        _with(3, 24.12),
-        [40.7033, -74.017, 50.0, 30.0, 123.4, 56.32, DAY],  # a limit below the floor
+        _with(3, 23.98),
+        [40.7033, -74.017, 50.0, 30.0, 123.4, 55.99, DAY],  # a limit below the floor
         [40.7033, -74.017, 50.0, 30.0, 123.4, 30.0, DAY],
         [40.7033, -74.017, 300.0, 59.0, 123.4, 140.0, DAY],  # below 15% at 400 km
-        _with(2, 161.1),  # a hold longer than the radius the limit belongs to
+        _with(2, 160.1),  # a hold longer than the radius the limit belongs to
         _with(2, 15_000.0),
     ],
 )
@@ -1133,14 +1133,14 @@ def test_a_damaged_record_with_no_offset_is_never_used_as_it_stands():
 @pytest.mark.parametrize(
     "edge",
     [
-        _with(3, 24.14),  # the smallest offset
-        _with(3, 56.33),  # the largest
-        _with(2, 160.93),  # the longest hold at this limit: 100% of 100 miles
+        _with(3, 24.0),  # the smallest offset
+        _with(3, 56.0),  # the largest
+        _with(2, 160.0),  # the longest hold at this limit: 100% of 160 km
         _with(2, 0.0),
         [40.7033, -74.017, 400.0, 60.0, 0.0, 140.0, 0],
         [40.7033, -74.017, 400.0, 140.0, 360.0, 140.0, 10_000_000],
-        [90, -180, 50, 30, 0, 56.33, 1],
-        [-90.0, 179.99999, 50.0, 30.0, 0.0, 56.33, 1.0],
+        [90, -180, 50, 30, 0, 56.0, 1],
+        [-90.0, 179.99999, 50.0, 30.0, 0.0, 56.0, 1.0],
     ],
 )
 def test_a_record_at_the_edge_of_what_can_be_made_is_accepted(edge):
@@ -1250,7 +1250,7 @@ def test_whatever_is_in_the_file_loading_returns_a_usable_store(stored, seed):
                 st.floats(allow_nan=True, allow_infinity=True),
                 st.integers(-(10**20), 10**20),
                 st.sampled_from(
-                    [0, 1, 40.7, -74.0, 50.0, 30.0, 56.33, 180.0, 360.0, DAY]
+                    [0, 1, 40.7, -74.0, 50.0, 30.0, 56.0, 180.0, 360.0, DAY]
                 ),
             ),
             min_size=6,
@@ -1268,8 +1268,8 @@ def test_every_record_that_loads_is_within_the_limits(rows, current):
         assert -90.0 <= lat <= 90.0
         assert -180.0 <= lon < 180.0
         assert 0.0 <= hold <= 20_100.0
-        assert 24.13 <= offset <= offset_max <= 20_100.0
-        assert offset_max >= 56.33
+        assert OFFSET_LOW_FLOOR_KM - 0.01 <= offset <= offset_max <= 20_100.0
+        assert offset_max >= OFFSET_HIGH_FLOOR_KM
         assert 0.0 <= bearing <= 360.0
         assert isinstance(day, int)
         assert day >= 0
@@ -1454,10 +1454,10 @@ def test_what_is_recovered_is_checked_as_any_stored_record_is():
     not be a record made here are not taken for one."""
     rows, text = _saved(3)
     zero = "[0, 0, 0, 0, 0, 0, 0]"
-    no_offset = json.dumps([40.0, -74.0, 50.0, 0.0, 10.0, 56.33, 3])
-    far = json.dumps([140.0, -74.0, 50.0, 30.0, 10.0, 56.33, 3])
+    no_offset = json.dumps([40.0, -74.0, 50.0, 0.0, 10.0, 56.0, 3])
+    far = json.dumps([140.0, -74.0, 50.0, 30.0, 10.0, 56.0, 3])
     huge = "[" + "9" * 5000 + ", 1, 1, 1, 1, 1, 1]"
-    powers = "[1e999, -74.0, 50.0, 30.0, 10.0, 56.33, 3]"
+    powers = "[1e999, -74.0, 50.0, 30.0, 10.0, 56.0, 3]"
 
     store, report = LockStore.salvage(zero + no_offset + text + far + huge + powers)
 
@@ -1677,7 +1677,7 @@ def test_a_record_is_drawn_from_the_widest_range_any_entry_has():
     assert wide.offset_max_km == 140.0 and len(store) == 2
     # The small entry never moves to a narrower record than it has.
     assert _at(store, *BATTERY, owner="small", **_LOCAL).offset_max_km == pytest.approx(
-        56.33
+        OFFSET_HIGH_FLOOR_KM
     )
 
 

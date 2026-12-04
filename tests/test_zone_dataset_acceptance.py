@@ -421,8 +421,8 @@ def test_a_request_from_an_offset_centre_names_every_zone_the_position_needs(
         (0.0, 50.0),
         (16.0, 50.0),
         (100.0, 50.0),
-        (161.0, 15.0),
-        (161.0, 50.0),
+        (160.0, 15.0),
+        (160.0, 50.0),
     ):
         for place in _PLACES:
             store = LockStore(rng=random.Random(rnd.random()))

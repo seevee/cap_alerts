@@ -127,7 +127,7 @@ def test_the_requests_name_zones_only_and_in_lists_the_service_accepts(
         assert str(_POINT[0])[:5] not in url and str(_POINT[1])[:6] not in url
     out = capsys.readouterr().out
     assert "412 alerts active nationally" in out
-    assert [row[2] for row in _rows(out)] == ["0", "16", "100", "161", "400"]
+    assert [row[2] for row in _rows(out)] == ["0", "16", "100", "160", "400"]
 
 
 def test_the_bytes_are_those_received_and_those_after_decompression(
@@ -212,7 +212,7 @@ def test_timing_needs_no_network_and_prints_a_row_for_each_radius(
     out = capsys.readouterr().out
     assert "336 zones" in out
     rows = [line.split() for line in out.splitlines() if line[:9].strip().isdigit()]
-    assert [row[0] for row in rows] == ["0", "16", "100", "161", "400"]
+    assert [row[0] for row in rows] == ["0", "16", "100", "160", "400"]
     assert all(len(row) == 10 for row in rows)
     assert all(float(figure) >= 0.0 for row in rows for figure in row[4:])
     zones_asked = [int(row[2]) for row in rows]

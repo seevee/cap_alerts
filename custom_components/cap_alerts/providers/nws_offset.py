@@ -10,8 +10,8 @@ within the radius of the true position. What lies outside the true radius is
 discarded after the reply arrives.
 
 **The offset.** A random direction and a random distance. The distance is
-between 15% and 35% of the radius, and never from a range below 15 to 35
-miles, since a percentage of a small radius hides little. It is drawn uniform
+between 15% and 35% of the radius, and never from a range below 24 to 56
+km, since a percentage of a small radius hides little. It is drawn uniform
 by area, so no part of the ring is more likely than another.
 
 **The request radius** is the radius, plus the largest offset that could have
@@ -61,7 +61,7 @@ hold distance of a record already there is left to it, so a house and a
 garage down the road share one. A seeded record is in no request until a
 device is near it.
 
-**Offset ranges.** Above a radius of 100 miles the range widens with the
+**Offset ranges.** Above a radius of 160 km the range widens with the
 radius. An entry uses a record only if the record's range is at least its
 own, and a new record is drawn from the widest range any entry using the
 store has, so that it suits them all.
@@ -71,13 +71,13 @@ along a drive the apparent centres scatter to every side of the road and
 their average falls back toward it. Measured over 400 simulated drives of 130
 km with the 50 km minimum hold, the centroid of the centres landed a median
 of 22 km from the centroid of the places themselves at any radius up to 100
-km (3 records) and 30 km at 161 km (2 records); over 1,150 km, 7 and 9 km.
+km (3 records) and 30 km at 160 km (2 records); over 1,150 km, 7 and 9 km.
 The more records a journey makes, the nearer it comes. So the offset hides
 where the position is at a given moment, and where it rests. It does not
 hide the line of a long journey from someone who collects the requests, and
 approaches to one place from several sides narrow it: four devices arriving
-from four sides left a seeded home in about 5,400 square km where one ring
-is 8,100. Making a journey again adds nothing while records are remembered,
+from four sides left a seeded home in about 5,300 square km where one ring
+is 8,000. Making a journey again adds nothing while records are remembered,
 because no new centre is drawn: five round trips left the 22 km where it was.
 With remembering off they brought it down to 8 km.
 
@@ -98,24 +98,23 @@ from typing import Any, Final, Protocol
 
 from .nws_zones import EARTH_RADIUS_KM, KM_PER_DEGREE, haversine_km
 
-MILE_KM: Final = 1.609344
-
 # The offset is this share of the radius, and never from a narrower range
-# than the floor: 15 to 35 miles. The two meet at a radius of 100 miles.
+# than the floor: 24 to 56 km, the same 15 to 35 proportion. The two meet at
+# a radius of 160 km.
 OFFSET_LOW_PCT: Final = 15.0
 OFFSET_HIGH_PCT: Final = 35.0
-OFFSET_LOW_FLOOR_KM: Final = 15.0 * MILE_KM
-OFFSET_HIGH_FLOOR_KM: Final = OFFSET_LOW_FLOOR_KM * OFFSET_HIGH_PCT / OFFSET_LOW_PCT
+OFFSET_LOW_FLOOR_KM: Final = 24.0
+OFFSET_HIGH_FLOOR_KM: Final = 56.0
 
 # The shortest hold any entry is given, whatever its radius and hysteresis:
-# 50 km, about 31 miles. Records are drawn a hold apart, so the hold decides
-# how many of them lie around a place, and each one near a home is one more
-# ring for someone collecting the requests to lay over the others. At 8 km
-# five records fit within 8 km of a house and four devices arriving from four
-# sides left it in about 2,200 square km; at 50 km, about 5,400, and a single
-# device in the 8,100 of one ring. It costs little: at a radius of 0 the
-# request reaches 106 km where it reached 64, still one request. The caller
-# passes it as ``min_hold_km``.
+# 50 km. Records are drawn a hold apart, so the hold decides how many of them
+# lie around a place, and each one near a home is one more ring for someone
+# collecting the requests to lay over the others. At 8 km five records fit
+# within 8 km of a house and four devices arriving from four sides left it in
+# about 2,200 square km; at 50 km, about 5,300, and a single device in the
+# 8,000 of one ring. It costs little: at a radius of 0 the request reaches
+# 106 km where it reached 64, still one request. The caller passes it as
+# ``min_hold_km``.
 MIN_HOLD_KM: Final = 50.0
 
 # A record in use is given up for a nearer one only when the other is nearer

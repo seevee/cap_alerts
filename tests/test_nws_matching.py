@@ -441,7 +441,7 @@ def test_a_zone_that_counts_for_the_point_is_asked_about_at_a_radius_of_zero(zon
     lat, lon = 40.8, -74.098
     assert ("forecast", "NJZ006") in matching_zones(zones, lat, lon)
     assert ("forecast", "NJZ006") not in nearby_zones(zones, lat, lon, 0.0)
-    largest = 56.33
+    largest = 56.0
     centre = displaced(lat, lon, largest, 90.0)  # due east: New Jersey is beyond
     asked = request_codes(zones, *centre, largest)
     plain = {
@@ -511,7 +511,7 @@ def _every_zone_in_range_is_named(
 
 
 _DRAWS = {
-    "radius": st.sampled_from([0.0, 16.0, 100.0, 161.0]),
+    "radius": st.sampled_from([0.0, 16.0, 100.0, 160.0]),
     "pct": st.sampled_from([0.0, 15.0, 50.0, 100.0]),
     "seed": st.integers(0, 500),
     "moved": st.floats(0.0, 1.0),
@@ -544,7 +544,7 @@ def test_the_request_names_every_zone_in_range_in_the_far_north_too(
 
 @pytest.mark.parametrize(
     ("radius", "pct"),
-    [(160.9, 15.0), (100.0, 50.0), (16.0, 10.0), (1.0, 50.0), (0.0, 0.0)],
+    [(160.0, 15.0), (100.0, 50.0), (16.0, 10.0), (1.0, 50.0), (0.0, 0.0)],
 )
 def test_on_a_drive_every_report_s_zones_are_in_the_request_in_force(
     lattice, radius, pct
