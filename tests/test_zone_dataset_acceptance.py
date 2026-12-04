@@ -61,7 +61,7 @@ from custom_components.cap_alerts.providers.nws_matching import (
     split_codes,
 )
 from custom_components.cap_alerts.providers.nws_offset import (
-    TRACKER_MIN_HOLD_KM,
+    MIN_HOLD_KM,
     LockStore,
     displaced,
 )
@@ -431,7 +431,7 @@ def test_a_request_from_an_offset_centre_names_every_zone_the_position_needs(
                 radius_km=radius,
                 hysteresis_pct=pct,
                 today=1,
-                min_hold_km=TRACKER_MIN_HOLD_KM,
+                min_hold_km=MIN_HOLD_KM,
             )
             codes = request_codes(
                 real_zones, *lock.centre, lock.request_radius_km(radius)
@@ -473,7 +473,7 @@ def test_at_the_smallest_zones_a_small_radius_shows_the_position_s_alerts_and_no
         for west, south, east, north in boxes
         if east - west < 180
     )
-    assert across[0][0] < TRACKER_MIN_HOLD_KM  # some zones are smaller than the hold
+    assert across[0][0] < MIN_HOLD_KM  # some zones are smaller than the hold
     rnd = random.Random(8)
     layers = {
         "forecast": "forecast",
@@ -491,9 +491,9 @@ def test_at_the_smallest_zones_a_small_radius_shows_the_position_s_alerts_and_no
                 radius_km=radius,
                 hysteresis_pct=1.0,
                 today=1,
-                min_hold_km=TRACKER_MIN_HOLD_KM,
+                min_hold_km=MIN_HOLD_KM,
             )
-            assert lock.hold_km == TRACKER_MIN_HOLD_KM
+            assert lock.hold_km == MIN_HOLD_KM
             reach = lock.request_radius_km(radius)
             hits = real_zones.resolve(
                 *lock.centre, radius_km=reach, max_zones=len(real_zones)
@@ -520,7 +520,7 @@ def test_at_the_smallest_zones_a_small_radius_shows_the_position_s_alerts_and_no
                     radius_km=radius,
                     hysteresis_pct=1.0,
                     today=1,
-                    min_hold_km=TRACKER_MIN_HOLD_KM,
+                    min_hold_km=MIN_HOLD_KM,
                 )
                 assert held == lock
                 counted = matching_zones(real_zones, lat, lon)

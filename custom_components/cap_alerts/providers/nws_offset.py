@@ -18,48 +18,68 @@ by area, so no part of the ring is more likely than another.
 been drawn, plus the hold distance. It does not use the distance that was
 drawn, so the size of the request says nothing about the draw.
 
-**The hold.** An offset stays in force until the position is more than the
-hold distance from the point where it was drawn. The hold distance is the
-hysteresis: a percentage of the radius. A fixed location has a hold of zero
-and one offset for good. A tracker is given a minimum hold, because a phone
-lying still reports positions tens of metres apart: with a hold shorter than
-that drift each report would leave the record and draw again for the same
-place. The hold has no part in which alerts are shown. Those are placed
-against the true position on every poll, so a long hold cannot widen what a
-small radius lets through.
+**The hold.** A record serves a position while the position is within the
+hold distance of the point the record was made for. The hold distance is the
+hysteresis, a percentage of the radius, and it is the asker's own: the same
+record reaches as far as each entry's setting says. No entry's hold is
+shorter than a minimum, 50 km in the integration, for two reasons. A phone
+lying still reports positions tens of metres apart, and a hold shorter than
+that drift would draw again for the same place. And records lie a hold apart,
+so a short hold puts several around one house, each a ring that can be laid
+over the others. The hold has no part in which alerts are shown. Those are
+placed against the true position on every poll, so a long hold cannot widen
+what a small radius lets through.
 
 **Lock records.** A fresh draw each time a place is revisited would give the
 place away: it must lie where all the rings overlap, and in simulation fifty
 visits left under five square kilometres. So each draw is kept as a record of
-the point, its hold radius and its offset. When the position leaves the
-current record, an earlier record whose radius contains it is taken up again
-with the offset it had. A new record is made only where no record reaches.
-Records are therefore points along the routes travelled, more than a hold
-distance apart, and their number grows with ground covered, not with time.
-Remembering can be switched off; the current record is still kept, so a
-restart does not cause a new draw.
+the point and its offset, and a new record is made only where no record
+reaches. Records are therefore points more than a hold distance apart, and
+their number grows with ground covered, not with time. Remembering can be
+switched off; the records in force are still kept, so a restart does not
+cause a new draw.
 
-Radii overlap, so two to four records usually reach a position. The one made
-first is taken up. Which record that is can never change afterwards, because
-no record made later is older. The nearest would change whenever a later
-record happened to lie closer, and the same spot would then be seen through
-one more apparent centre. Over a simulated year the rule made no difference
-to which records exist or to how many are in force at one place, and it
-changed the request a little less often than taking the nearest did.
+**One store, and the nearest record.** Every entry of an installation uses
+the same records. Two phones in one house that each drew for themselves
+would show two centres for it, and four would leave it in a thirteenth of
+the area one ring does. Sharing the records is not enough by itself. The
+record in force at a position is the nearest one within reach, so it depends
+on where a device is and not on the road it came by. An earlier rule kept a
+record until its hold was left and then took up the first made: in
+simulation two phones coming home from different sides then sat on the same
+record on 73% of evenings, four on 52%, and a single phone used two centres
+at home within a month. With the nearest record it was one centre every
+evening in every household. A record in use is given up only for one nearer
+by a margin, or a device at rest between two would alternate on the drift of
+its position. The price is that a record made later and nearer takes a spot
+over, once.
+
+**Fixed points.** ``seed`` puts a record on each place the installation has
+configured, the home first, before any device arrives there. Every approach
+then ends on that record, and no later one can be nearer. A point within a
+hold distance of a record already there is left to it, so a house and a
+garage down the road share one. A seeded record is in no request until a
+device is near it.
+
+**Offset ranges.** Above a radius of 100 miles the range widens with the
+radius. An entry uses a record only if the record's range is at least its
+own, and a new record is drawn from the widest range any entry using the
+store has, so that it suits them all.
 
 **What a journey gives away.** Each record's offset is drawn on its own, so
 along a drive the apparent centres scatter to every side of the road and
 their average falls back toward it. Measured over 400 simulated drives of 130
-km, the centroid of the centres landed a median of 9 km from the centroid of
-the places themselves at a 16 km radius (16 records), 22 km at 100 km (3
-records) and 30 km at 161 km (2 records); over 1,150 km, 3, 7 and 9 km. The
-more records a journey makes, the nearer it comes. So the offset hides where
-the position is at a given moment, and where it rests, since a place that is
-not left has one record and one centre 24 km away or more. It does not hide
-the line of a long journey from someone who collects the requests. Making the
-journey again adds nothing while records are remembered, because no new
-centre is drawn: five round trips left the 9 km where it was. With
-remembering off they brought it down to 3 km.
+km with the 50 km minimum hold, the centroid of the centres landed a median
+of 22 km from the centroid of the places themselves at any radius up to 100
+km (3 records) and 30 km at 161 km (2 records); over 1,150 km, 7 and 9 km.
+The more records a journey makes, the nearer it comes. So the offset hides
+where the position is at a given moment, and where it rests. It does not
+hide the line of a long journey from someone who collects the requests, and
+approaches to one place from several sides narrow it: four devices arriving
+from four sides left a seeded home in about 5,400 square km where one ring
+is 8,100. Making a journey again adds nothing while records are remembered,
+because no new centre is drawn: five round trips left the 22 km where it was.
+With remembering off they brought it down to 8 km.
 
 No Home Assistant imports and no I/O. The caller supplies the day number and
 stores what ``as_dict`` returns. Distances are kilometres.
@@ -87,11 +107,26 @@ OFFSET_HIGH_PCT: Final = 35.0
 OFFSET_LOW_FLOOR_KM: Final = 15.0 * MILE_KM
 OFFSET_HIGH_FLOOR_KM: Final = OFFSET_LOW_FLOOR_KM * OFFSET_HIGH_PCT / OFFSET_LOW_PCT
 
-# The shortest hold a tracker should be given, whatever its hysteresis: 8 km,
-# about 5 miles. It is well clear of the drift of a phone's reported position,
-# and in simulation a hold of 1.6 km gave away more of a route than one of
-# 8 km. The caller passes it as ``min_hold_km``; a fixed location passes none.
-TRACKER_MIN_HOLD_KM: Final = 8.0
+# The shortest hold any entry is given, whatever its radius and hysteresis:
+# 50 km, about 31 miles. Records are drawn a hold apart, so the hold decides
+# how many of them lie around a place, and each one near a home is one more
+# ring for someone collecting the requests to lay over the others. At 8 km
+# five records fit within 8 km of a house and four devices arriving from four
+# sides left it in about 2,200 square km; at 50 km, about 5,400, and a single
+# device in the 8,100 of one ring. It costs little: at a radius of 0 the
+# request reaches 106 km where it reached 64, still one request. The caller
+# passes it as ``min_hold_km``.
+MIN_HOLD_KM: Final = 50.0
+
+# A record in use is given up for a nearer one only when the other is nearer
+# by this much. Without it a device at rest midway between two records would
+# go back and forth between two centres on the drift of its reported
+# position, which can be a kilometre for a phone, and show both for one spot.
+SWITCH_MARGIN_KM: Final = 1.0
+
+# Who is asking, when one caller has the store to itself.
+_ALONE: Final = ""
+_MAX_OWNERS: Final = 1_000
 
 # Positions are kept to five decimal places (about a metre) and distances to
 # ten metres, rounded when a record is made, so that a record read back from
@@ -239,12 +274,27 @@ class LockRecord:
 
 
 class LockStore:
-    """The lock records of one location or tracker, and the one in force.
+    """The lock records of an installation, and the one each entry has in force.
+
+    One store serves every entry in local mode, so that two devices in the
+    same house ask from the same centre. Each draws nothing of its own while
+    a record is in reach: the record in force for a position is the one whose
+    place is nearest, if that is within the asking entry's hold distance. It
+    depends on where the device is and not on how it got there, which is what
+    makes devices in one place agree. ``owner`` names the entry asking.
+
+    ``seed`` puts a record on each fixed point the installation has, a home
+    or a second house, before any device arrives, so that every approach
+    ends on the same record. ``claim`` tells the store which entries use it:
+    a new record is drawn from the widest offset range any of them has, so
+    that it suits them all, and records are remembered unless every one of
+    them has that switched off.
 
     ``lock_for`` is the whole interface during a poll. ``as_dict`` and
     ``from_dict`` carry the store to and from storage, and ``changed`` says
     whether there is anything new to write. One lock guards every method, so
-    a call from the executor and one from the event loop cannot interleave.
+    a call from the executor and one from the event loop cannot interleave,
+    and neither can two entries polling at once.
     """
 
     def __init__(
@@ -254,7 +304,12 @@ class LockStore:
         max_records: int = MAX_RECORDS,
         rng: RandomSource | None = None,
     ) -> None:
-        """An empty store. ``remember=False`` keeps the current record only."""
+        """An empty store.
+
+        ``remember=False`` keeps only the records in force and the seeded
+        ones. It is what a store nobody has claimed goes by; once entries
+        have claimed it, their own settings decide.
+        """
         if (
             isinstance(max_records, bool)
             or not isinstance(max_records, int)
@@ -269,8 +324,9 @@ class LockStore:
         self._rng: RandomSource = rng if rng is not None else secrets.SystemRandom()
         self._data: array[float] = array("d")
         self._cells: dict[tuple[int, int], list[int]] = {}
-        self._max_hold = 0.0
-        self._current: int | None = None
+        self._in_force: dict[str, int] = {}
+        self._claims: dict[str, tuple[float, bool]] = {}
+        self._seeded: set[tuple[float, float]] = set()
         self._guard = threading.Lock()
         self.changed = False
 
@@ -281,6 +337,90 @@ class LockStore:
 
     # -- the poll -----------------------------------------------------------
 
+    def claim(self, owner: str, *, radius_km: float, remember: bool = True) -> None:
+        """Say that an entry uses this store, with its radius and its setting.
+
+        Called when the entry is set up and again when its options change.
+        Raises ``ValueError`` for a radius that is not a usable number.
+        """
+        radius = _checked(radius_km, 0.0, _MAX_KM, "radius_km")
+        with self._guard:
+            self._claims[_owner(owner)] = (radius, bool(remember))
+
+    def release(self, owner: str) -> None:
+        """An entry has stopped using the store for now: it is unloaded.
+
+        Its record in force is kept, so that it is taken up again as it was
+        when the entry comes back.
+        """
+        with self._guard:
+            self._claims.pop(_owner(owner), None)
+
+    def forget(self, owner: str) -> None:
+        """An entry is gone for good: drop its claim and its record in force."""
+        with self._guard:
+            self._claims.pop(_owner(owner), None)
+            if self._in_force.pop(_owner(owner), None) is not None:
+                self.changed = True
+                if not self._remembering():
+                    self._keep_in_use()
+
+    def seed(
+        self,
+        points: Any,
+        *,
+        today: int,
+        spacing_km: float = MIN_HOLD_KM,
+    ) -> int:
+        """Put a record on each fixed point that has none in reach. Returns how many.
+
+        ``points`` are ``(lat, lon)`` pairs in order of importance, the home
+        first. A point with a record within ``spacing_km`` already is left
+        to that record, so a house and a garage a few km away share one and
+        two houses far apart have one each. Anything in ``points`` that is
+        not a position is passed over: the list comes from what a user has
+        configured, and one bad entry must not stop a poll. A seeded record
+        is in no request until a device is near it.
+        """
+        spacing = _checked(spacing_km, 0.0, _MAX_KM, "spacing_km")
+        day = _day(today)
+        placed: list[tuple[float, float]] = []
+        try:
+            pairs = list(points)[:_MAX_OWNERS]
+        except TypeError:
+            pairs = []
+        for pair in pairs:
+            try:
+                lat, lon = pair
+                placed.append(
+                    (
+                        _checked(lat, -90.0, 90.0, "lat"),
+                        _checked(lon, -180.0, 180.0, "lon"),
+                    )
+                )
+            except (TypeError, ValueError):
+                continue
+        made = 0
+        with self._guard:
+            need = offset_range_km(self._widest(0.0))[1]
+            seeded: set[tuple[float, float]] = set()
+            for lat, lon in placed:
+                index = self._nearest(lat, lon, spacing, need, None)
+                if index is None:
+                    index = self._make(lat, lon, self._widest(0.0), spacing, day)
+                    made += 1
+                    self.changed = True
+                base = index * _FIELDS
+                place = (self._data[base + _LAT], self._data[base + _LON])
+                seeded.add(place)
+                # Known as seeded at once, so that making room for the next
+                # one cannot drop it.
+                self._seeded.add(place)
+            if seeded != self._seeded:
+                self._seeded = seeded
+                self.changed = True
+        return made
+
     def lock_for(
         self,
         lat: float,
@@ -290,15 +430,17 @@ class LockStore:
         hysteresis_pct: float,
         today: int,
         min_hold_km: float = 0.0,
+        owner: str = _ALONE,
     ) -> LockRecord:
         """The record in force for a position, taking up or making one if needed.
 
         ``today`` is a day number, any that rises by one a day; it only orders
         records by when they were last used. ``min_hold_km`` is the shortest
-        hold a record made now may have: ``TRACKER_MIN_HOLD_KM`` for a
-        tracker, nothing for a fixed location. Raises ``ValueError`` for a
-        position, radius, percentage, minimum or day that is not a usable
-        number.
+        hold the asker may have, ``MIN_HOLD_KM`` in the integration. ``owner``
+        names the entry asking, so that each has its own record in force.
+        The record returned carries the asker's hold distance, whoever made
+        it. Raises ``ValueError`` for a position, radius, percentage, minimum
+        or day that is not a usable number.
         """
         lat = _checked(lat, -90.0, 90.0, "lat")
         lon = _checked(lon, -180.0, 180.0, "lon")
@@ -309,30 +451,46 @@ class LockStore:
             hold_km(radius_km, hysteresis_pct),
             _checked(min_hold_km, 0.0, longest, "min_hold_km"),
         )
-        day = int(_checked(today, 0, _MAX_DAY, "today"))
-        if day != today:
-            raise ValueError(f"today must be a whole number, not {today!r}")
+        day = _day(today)
+        who = _owner(owner)
+        # A record made for a narrower offset range than this entry's own
+        # would put it nearer the centre than its radius allows.
+        need = offset_range_km(radius_km)[1]
         with self._guard:
-            index = self._current
-            if index is None or not self._holds(index, lat, lon):
-                index = self._find(lat, lon)
-                if index is None:
-                    index = self._make(lat, lon, radius_km, hold, day)
-                self._current = index
+            current = self._in_force.get(who)
+            index = self._nearest(lat, lon, hold, need, current)
+            if current is None and len(self._in_force) >= _MAX_OWNERS:
+                raise ValueError("too many entries hold a record in this store")
+            if index is None:
+                index = self._make(
+                    lat, lon, self._widest(radius_km), hold, day, leaving=who
+                )
+                current = None  # making room may have renumbered the records
+            if index != current:
+                self._in_force[who] = index
                 self.changed = True
+                if not self._remembering():
+                    index = self._keep_in_use()[index]
             self._touch(index, day)
-            return self._lock(index)
+            return self._lock(index, hold)
 
-    def _holds(self, index: int, lat: float, lon: float) -> bool:
-        base = index * _FIELDS
-        data = self._data
-        away = haversine_km(lat, lon, data[base + _LAT], data[base + _LON])
-        return away <= data[base + _HOLD] + SLACK_KM
+    def _remembering(self) -> bool:
+        if not self._claims:
+            return self._remember
+        return any(remember for _radius, remember in self._claims.values())
 
-    def _find(self, lat: float, lon: float) -> int | None:
-        """The first made of the records whose hold radius contains the position."""
+    def _widest(self, radius_km: float) -> float:
+        """The largest radius among the entries using the store and the asker."""
+        return max([radius_km, *(radius for radius, _ in self._claims.values())])
+
+    def _nearest(
+        self, lat: float, lon: float, hold: float, need: float, current: int | None
+    ) -> int | None:
+        """The record to use at a position: the nearest within ``hold`` whose
+        offset range is at least ``need``, or the one in use when no other is
+        nearer by the margin. ``None`` when no record reaches."""
         data = self._data
-        reach = self._max_hold + SLACK_KM
+        reach = hold + SLACK_KM
         reach_lat = reach / KM_PER_DEGREE
         south, north = floor(lat - reach_lat), floor(lat + reach_lat)
         widest = abs(lat) + reach_lat
@@ -345,27 +503,41 @@ class LockStore:
         else:
             west, east = floor(lon - reach_lon), floor(lon + reach_lon)
             columns = sorted({(x + 180) % 360 - 180 for x in range(west, east + 1)})
-        first: int | None = None
+        best: int | None = None
+        best_away = 0.0
+        current_away: float | None = None
         for row in range(south, north + 1):
             for column in columns:
                 for index in self._cells.get((row, column), ()):
-                    if first is not None and index > first:
-                        continue  # made later than one already found to reach
                     base = index * _FIELDS
+                    if data[base + _OFFSET_MAX] < need - 0.01:
+                        continue
                     away = haversine_km(lat, lon, data[base + _LAT], data[base + _LON])
-                    if away <= data[base + _HOLD] + SLACK_KM:
-                        first = index
-        return first
+                    if away > reach:
+                        continue
+                    if index == current:
+                        current_away = away
+                    # Between two at the same distance, the first made.
+                    if best is None or (away, index) < (best_away, best):
+                        best, best_away = index, away
+        if current_away is not None and current_away - best_away < SWITCH_MARGIN_KM:
+            return current
+        return best
 
     def _make(
-        self, lat: float, lon: float, radius_km: float, hold: float, day: int
+        self,
+        lat: float,
+        lon: float,
+        radius_km: float,
+        hold: float,
+        day: int,
+        *,
+        leaving: str | None = None,
     ) -> int:
         _low, high = offset_range_km(radius_km)
         # Drawn before anything is discarded: if the draw fails, the store is
         # as it was.
         distance, bearing = draw_offset(radius_km, self._rng)
-        if not self._remember:
-            self._clear()
         point_lat = round(lat, 5)
         point_lon = round(lon, 5)
         if point_lon >= 180.0:  # the cells run from -180 up to, not including, 180
@@ -383,39 +555,76 @@ class LockStore:
         )
         index = len(self._data) // _FIELDS - 1
         if index + 1 > self._max_records:
-            index = self._evict(keep=index)
+            index = self._evict(keep=index, leaving=leaving)
         return index
+
+    def _keep_in_use(self) -> dict[int, int]:
+        """Drop every record that is neither in force nor seeded.
+
+        What a store that does not remember keeps. Returns where each record
+        kept has moved to.
+        """
+        data = self._data
+        count = len(data) // _FIELDS
+        wanted = set(self._in_force.values())
+        kept = [
+            i
+            for i in range(count)
+            if i in wanted
+            or (data[i * _FIELDS + _LAT], data[i * _FIELDS + _LON]) in self._seeded
+        ]
+        moved = {old: new for new, old in enumerate(kept)}
+        if len(kept) != count:
+            self._rebuild(kept)
+            self.changed = True
+        return moved
+
+    def _rebuild(self, kept: list[int]) -> None:
+        """Keep the records at these indexes, in this order, and renumber."""
+        rows = [self._row(i) for i in kept]
+        moved = {old: new for new, old in enumerate(kept)}
+        in_force = {who: moved[i] for who, i in self._in_force.items() if i in moved}
+        self._clear()
+        for row in rows:
+            self._append(row)
+        self._in_force = in_force
 
     def _append(self, record: _Row) -> None:
         index = len(self._data) // _FIELDS
         self._data.extend(record)
         key = (floor(record[_LAT]), floor(record[_LON]))
         self._cells.setdefault(key, []).append(index)
-        self._max_hold = max(self._max_hold, record[_HOLD])
 
     def _clear(self) -> None:
         self._data = array("d")
         self._cells = {}
-        self._max_hold = 0.0
-        self._current = None
+        self._in_force = {}
 
-    def _evict(self, *, keep: int) -> int:
-        """Drop the records unused for longest; return ``keep``'s new index."""
+    def _evict(self, *, keep: int, leaving: str | None = None) -> int:
+        """Drop the records unused for longest; return ``keep``'s new index.
+
+        Never ``keep``, a seeded record, or a record in force for any entry
+        other than ``leaving``, which is the one moving on to ``keep``.
+        """
         data = self._data
         count = len(data) // _FIELDS
         target = max(1, self._max_records - max(1, self._max_records // 20))
         oldest_first = sorted(range(count), key=lambda i: (data[i * _FIELDS + _DAY], i))
+        held = {i for who, i in self._in_force.items() if who != leaving} | {keep}
+        if self._seeded:
+            held |= {
+                i
+                for i in range(count)
+                if (data[i * _FIELDS + _LAT], data[i * _FIELDS + _LON]) in self._seeded
+            }
         dropped: set[int] = set()
         for index in oldest_first:
             if count - len(dropped) <= target:
                 break
-            if index != keep:
+            if index not in held:
                 dropped.add(index)
         survivors = [i for i in range(count) if i not in dropped]
-        rows = [self._row(i) for i in survivors]
-        self._clear()
-        for row in rows:
-            self._append(row)
+        self._rebuild(survivors)
         return survivors.index(keep)
 
     def _row(self, index: int) -> _Row:
@@ -437,12 +646,12 @@ class LockStore:
             self._data[position] = day
             self.changed = True
 
-    def _lock(self, index: int) -> LockRecord:
+    def _lock(self, index: int, hold: float) -> LockRecord:
         row = self._data[index * _FIELDS : (index + 1) * _FIELDS]
         return LockRecord(
             row[_LAT],
             row[_LON],
-            row[_HOLD],
+            round(hold, 2),
             row[_OFFSET],
             row[_BEARING],
             row[_OFFSET_MAX],
@@ -461,7 +670,18 @@ class LockStore:
             self.changed = False
             return {
                 "version": STORE_VERSION,
-                "current": self._current,
+                "current": self._in_force.get(_ALONE),
+                "in_force": {
+                    who: index
+                    for who, index in sorted(self._in_force.items())
+                    if who != _ALONE
+                },
+                "seeded": sorted(
+                    index
+                    for index in range(len(data) // _FIELDS)
+                    if (data[index * _FIELDS + _LAT], data[index * _FIELDS + _LON])
+                    in self._seeded
+                ),
                 "records": records,
             }
 
@@ -510,24 +730,41 @@ class LockStore:
             kept_at[position] = len(store._data) // _FIELDS
             store._append(record)
         over = max(0, len(rows) - store._max_records)
-        current = stored.get("current")
         lost_current = False
-        if (
-            isinstance(current, int)
-            and not isinstance(current, bool)
-            and current in kept_at
-        ):
-            store._current = kept_at[current]
-        elif current is not None:
+        named = stored.get("in_force")
+        holders: list[tuple[str, Any]] = [(_ALONE, stored.get("current"))]
+        if isinstance(named, dict):
+            holders += [
+                (who, index)
+                for who, index in list(named.items())[:_MAX_OWNERS]
+                if isinstance(who, str) and who != _ALONE and len(who) <= 64
+            ]
+        elif named is not None:
             lost_current = True
-        if not remember and len(store._data) > (_FIELDS if store._current == 0 else 0):
-            # Remembering was switched off since this was written: keep the
-            # record in force and nothing else.
-            in_force = None if store._current is None else store._row(store._current)
-            store._clear()
-            if in_force is not None:
-                store._append(in_force)
-                store._current = 0
+        for who, current in holders:
+            if (
+                isinstance(current, int)
+                and not isinstance(current, bool)
+                and current in kept_at
+            ):
+                store._in_force[who] = kept_at[current]
+            elif current is not None:
+                lost_current = True
+        seeded = stored.get("seeded")
+        if isinstance(seeded, list):
+            for position in seeded[: store._max_records]:
+                if (
+                    isinstance(position, int)
+                    and not isinstance(position, bool)
+                    and position in kept_at
+                ):
+                    base = kept_at[position] * _FIELDS
+                    store._seeded.add(
+                        (store._data[base + _LAT], store._data[base + _LON])
+                    )
+        # Remembering was switched off since this was written: keep the
+        # records in force and the seeded ones, and nothing else.
+        if not remember and len(store._keep_in_use()) < len(kept_at):
             store.changed = True
         problems = []
         if refused:
@@ -538,7 +775,7 @@ class LockStore:
             )
         if lost_current:
             problems.append(
-                "the record in force could not be read, so one will be taken up or drawn"
+                "a record in force could not be read, so one will be taken up or drawn"
             )
         if problems:
             store.changed = True
@@ -585,6 +822,20 @@ class LockStore:
             f"{len(store)} record(s) recovered from it"
         )
         return store, f"{report}; {problem}" if problem else report
+
+
+def _owner(owner: Any) -> str:
+    """The name an entry is known by, or ``ValueError`` when it is not one."""
+    if not isinstance(owner, str) or len(owner) > 64:
+        raise ValueError(f"owner must be a short string, not {owner!r}")
+    return owner
+
+
+def _day(today: Any) -> int:
+    day = int(_checked(today, 0, _MAX_DAY, "today"))
+    if day != today:
+        raise ValueError(f"today must be a whole number, not {today!r}")
+    return day
 
 
 def _record(row: Any) -> _Row | None:

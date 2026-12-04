@@ -160,10 +160,12 @@ _ALERTS = [
 ]
 
 
-def _run(parity, monkeypatch, capsys, service: _Service, points) -> tuple[int, str]:
+def _run(
+    parity, monkeypatch, capsys, service: _Service, points, radius_km=None
+) -> tuple[int, str]:
     monkeypatch.setattr(parity, "get", service.get)
     monkeypatch.setattr(parity.time, "sleep", lambda _seconds: None)
-    failing = parity.check(service.zones, list(points))
+    failing = parity.check(service.zones, list(points), radius_km=radius_km)
     return failing, capsys.readouterr().out
 
 
@@ -171,7 +173,7 @@ def test_where_the_two_agree_the_check_reports_a_match(
     parity, monkeypatch, capsys, zones
 ):
     service = _Service(zones, _ALERTS)
-    failing, out = _run(parity, monkeypatch, capsys, service, [_POINT])
+    failing, out = _run(parity, monkeypatch, capsys, service, [_POINT], 16.0)
     assert failing == 0
     # How many alerts the zone reply holds depends on where the centre fell.
     assert "point= 3   zone= " in out
@@ -179,6 +181,12 @@ def test_where_the_two_agree_the_check_reports_a_match(
     # Nearby: the polygon 5 km to the west. The zone next door is 40 km off.
     assert "nearby within 16 km -> 1   MATCH\n" in out
     assert "1 of 1 points match" in out
+
+    # With no radius set, as an entry has by default, nothing is nearby and
+    # what is here is the same.
+    failing, out = _run(parity, monkeypatch, capsys, service, [_POINT])
+    assert failing == 0
+    assert "here -> 3 (strict 3)   nearby within 0 km -> 0   MATCH\n" in out
 
 
 def test_the_request_is_made_away_from_the_point_and_names_every_zone_in_range(
@@ -446,3 +454,46 @@ def test_a_long_list_is_sent_in_parts_and_an_alert_in_two_parts_counts_once(
     assert not any({"NYC000", "NYZ167"} <= set(part) for part in service.zone_calls)
     assert f"in {len(service.zone_calls)} request(s)" in out
     assert "zone= 7 " in out  # seven different alerts, the spanning one once
+
+
+def test_the_request_covers_every_position_the_hold_keeps_it_for(
+    parity, monkeypatch, capsys, zones
+):
+    """Every entry holds its record for at least 50 km, so the request is the
+    one it makes anywhere within that of the point: from the same centre, it
+    holds every zone that far around. At radius 0 that is wider than the
+    radius and the offset alone would ask about."""
+    from custom_components.cap_alerts.providers.nws_offset import MIN_HOLD_KM
+
+    assert MIN_HOLD_KM == 50.0
+    service = _Service(zones, _ALERTS)
+    _failing, _out = _run(parity, monkeypatch, capsys, service, [_POINT])
+    (asked,) = service.zone_calls
+    held = zones.resolve(*_POINT, radius_km=MIN_HOLD_KM, max_zones=999)
+    assert {hit.code for hit in held} <= set(asked)
+
+
+def test_the_radius_is_taken_from_the_command_line_and_checked(
+    parity, monkeypatch, zones, tmp_path
+):
+    seen: list[Any] = []
+    monkeypatch.setattr(parity, "load_dataset", lambda _path: zones)
+    monkeypatch.setattr(
+        parity, "check", lambda _zones, _points, _save, radius: seen.append(radius)
+    )
+    monkeypatch.chdir(tmp_path)
+    point = f"{_POINT[0]},{_POINT[1]}"
+    for given, taken in ((None, 0.0), ("16", 16.0), ("0", 0.0), ("400", 400.0)):
+        argv = ["nws_zone_parity.py", "check", "data", point]
+        if given is not None:
+            argv += ["--radius", given]
+        monkeypatch.setattr(sys, "argv", argv)
+        parity.main()
+        assert seen.pop() == taken
+    for bad in ("-1", "401", "nan", "inf", "16km", ""):
+        monkeypatch.setattr(
+            sys, "argv", ["nws_zone_parity.py", "check", "data", point, "--radius", bad]
+        )
+        with pytest.raises(SystemExit):
+            parity.main()
+    assert seen == []

@@ -127,7 +127,7 @@ def test_the_requests_name_zones_only_and_in_lists_the_service_accepts(
         assert str(_POINT[0])[:5] not in url and str(_POINT[1])[:6] not in url
     out = capsys.readouterr().out
     assert "412 alerts active nationally" in out
-    assert [row[2] for row in _rows(out)] == ["16", "100", "161", "400"]
+    assert [row[2] for row in _rows(out)] == ["0", "16", "100", "161", "400"]
 
 
 def test_the_bytes_are_those_received_and_those_after_decompression(
@@ -186,7 +186,9 @@ def test_a_request_that_fails_is_reported_and_the_rest_still_measured(
 
     rows = _rows(capsys.readouterr().out)
     assert rows[0][3:] == ["failed:", "TimeoutError"]
-    assert len(rows) == 4 and all("failed:" not in row for row in rows[1:])
+    assert len(rows) == len(cost.RADII_KM) and all(
+        "failed:" not in row for row in rows[1:]
+    )
 
 
 def test_timing_needs_no_network_and_prints_a_row_for_each_radius(
@@ -210,7 +212,7 @@ def test_timing_needs_no_network_and_prints_a_row_for_each_radius(
     out = capsys.readouterr().out
     assert "336 zones" in out
     rows = [line.split() for line in out.splitlines() if line[:9].strip().isdigit()]
-    assert [row[0] for row in rows] == ["16", "100", "161", "400"]
+    assert [row[0] for row in rows] == ["0", "16", "100", "161", "400"]
     assert all(len(row) == 10 for row in rows)
     assert all(float(figure) >= 0.0 for row in rows for figure in row[4:])
     zones_asked = [int(row[2]) for row in rows]
@@ -265,7 +267,7 @@ def test_a_point_given_by_hand_is_shown_by_number_not_by_position(
     assert cost.main() == 0
 
     out = capsys.readouterr().out
-    assert out.count("point 1 ") == 4
+    assert out.count("point 1 ") == len(cost.RADII_KM)
     assert "40.70" not in out and "74.01" not in out
 
 

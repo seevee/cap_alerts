@@ -34,10 +34,11 @@ from custom_components.cap_alerts.providers import nws_offset
 from custom_components.cap_alerts.providers.nws_offset import (
     MAX_RECORDS,
     MILE_KM,
+    MIN_HOLD_KM,
     OFFSET_HIGH_FLOOR_KM,
     OFFSET_LOW_FLOOR_KM,
     SLACK_KM,
-    TRACKER_MIN_HOLD_KM,
+    SWITCH_MARGIN_KM,
     LockRecord,
     LockStore,
     displaced,
@@ -271,35 +272,62 @@ def test_going_back_takes_up_the_earlier_record_and_its_offset():
     assert len(store) == 3
 
 
-def test_a_lock_taken_on_the_way_in_stays_in_force_on_arrival():
-    """Coming back from the north the lock taken 60 km out still holds at 12
-    km out, where the record made at the Battery would also hold: a place can
-    be seen through more than one record, each with its own fixed offset."""
+def test_the_record_in_use_is_the_nearest_whichever_way_the_device_came():
+    """Two records 60 km apart, each reaching 50 km. Twelve km from the first
+    a device is on the first, whether it set out from there or is coming back
+    from the other. A device that kept the record it arrived on would sit in
+    one house on whichever it came in by, and two devices in that house
+    would show two centres for it."""
     store = _store()
     home = _at(store, *BATTERY)
     out = _at(store, *_north(60.0))
-    assert _at(store, *_north(12.0)) == out
-    assert _at(store, *_north(9.9)) == home  # 50.1 km from the outer record
+    assert _at(store, *_north(12.0)) == home  # coming back
+    assert _at(store, *_north(45.0)) == out
+    assert _at(store, *_north(12.0)) == home
+    _at(store, *BATTERY)
+    assert _at(store, *_north(12.0)) == home  # setting out
     assert len(store) == 2
 
 
-def test_of_the_records_that_reach_a_position_the_one_made_first_is_taken_up():
+def test_a_record_is_given_up_only_for_one_nearer_by_the_margin():
+    """Midway between two records a device at rest would otherwise go back
+    and forth between two centres on the drift of its reported position, and
+    show both for one spot. It changes when the other record is nearer by a
+    kilometre, and changes back only when the first is nearer by a kilometre
+    again."""
+    assert SWITCH_MARGIN_KM == 1.0
+    store = _store()
+    home = _at(store, *BATTERY)
+    out = _at(store, *_north(60.0))
+    _at(store, *BATTERY)
+    assert _at(store, *_north(30.4)) == home  # the other is 0.8 km nearer
+    assert _at(store, *_north(30.6)) == out  # 1.2 km nearer
+    for km in (30.4, 30.0, 29.6, 30.2, 29.8):  # drifting about the midpoint
+        assert _at(store, *_north(km)) == out
+    assert _at(store, *_north(29.4)) == home  # home is now 1.2 km nearer
+    assert len(store) == 2
+
+
+def test_of_the_records_that_reach_a_position_the_nearest_is_taken_up():
     store = _store()
     battery = _at(store, *BATTERY)
     east_lock = _at(store, *displaced(*BATTERY, 80.0, 90.0))
     far = _at(store, *_north(400.0))
     assert len({battery, east_lock, far}) == 3
     # 45 km east of the Battery: inside the Battery record, made first, and
-    # inside the east one, which is nearer.
+    # inside the east one, which is 10 km nearer.
     between = displaced(*BATTERY, 45.0, 90.0)
-    assert _at(store, *between) == battery
+    assert _at(store, *between) == east_lock
+    # With none in force, as after a damaged file, it is still the nearest.
+    assert _at(_reloaded(store), *displaced(*BATTERY, 30.0, 90.0)) == battery
 
 
-def test_a_record_made_later_never_changes_which_one_a_spot_is_seen_through():
+def test_a_record_made_later_and_nearer_takes_a_spot_over_once():
     """40 km north of the Battery is seen through the Battery record. A record
-    made afterwards 75 km north is nearer that spot and reaches it. The spot
-    must go on being seen through the Battery record, or it would have gained
-    a second apparent centre."""
+    made afterwards 75 km north is nearer that spot, and from then on the
+    spot is seen through it. That is a second centre for the spot, once; it
+    does not go back. A fixed point is spared it by ``seed``, which puts a
+    record on the point itself before anything else is near."""
     store = _store()
     battery = _at(store, *BATTERY)
     far = _north(400.0)
@@ -310,11 +338,10 @@ def test_a_record_made_later_never_changes_which_one_a_spot_is_seen_through():
     later = _at(store, *_north(75.0))  # out of the Battery's reach, so made new
     assert later != battery
     assert len(store) == 3
-    assert haversine_km(*spot, later.lat, later.lon) < 40.0  # nearer than the Battery
-    _at(store, *far)
-    assert _at(store, *_north(55.0)) == later  # only the later record reaches here
-    _at(store, *far)
-    assert _at(store, *spot) == battery
+    for _ in range(3):
+        _at(store, *far)
+        assert _at(store, *spot) == later
+    assert len(store) == 3
 
 
 def test_the_request_radius_is_built_from_the_largest_offset_not_the_draw():
@@ -327,23 +354,33 @@ def test_the_request_radius_is_built_from_the_largest_offset_not_the_draw():
     assert two.request_radius_km(RADIUS) == one.request_radius_km(RADIUS)
 
 
-def test_a_fixed_location_keeps_one_offset_whatever_the_radius_becomes():
+def test_a_fixed_location_keeps_one_offset_while_its_offset_range_is_the_same():
+    """Up to 160 km every radius draws from the same range. Past that the
+    range widens with the radius, and a record made for a narrower one would
+    put the entry nearer the centre than its radius allows, so one is drawn
+    for it, once. Going back to a small radius stays on the wider record."""
     store = _store()
     first = _at(store, *BATTERY, hysteresis_pct=0.0)
     assert first.hold_km == 0.0
-    for radius in (16.0, 100.0, 400.0):
+    for radius in (0.0, 16.0, 100.0, 160.0):
         assert _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0) == first
     assert len(store) == 1
+    wide = _at(store, *BATTERY, radius_km=400.0, hysteresis_pct=0.0)
+    assert wide.offset_max_km == 140.0 and wide.offset_km >= 60.0
+    assert len(store) == 2
+    for radius in (400.0, 100.0, 0.0, 400.0):
+        assert _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0) == wide
+    assert len(store) == 2
     assert (
-        _at(store, *_north(0.2), hysteresis_pct=0.0) != first
-    )  # the location was edited
+        _at(store, *_north(0.2), hysteresis_pct=0.0) != wide
+    )  # no hold at all: the location was edited
 
 
 def test_a_tracker_s_hold_is_never_shorter_than_the_minimum():
     """A phone lying still reports positions tens of metres apart. With 1% of
     a 16 km radius the hold would be 160 m, each report would leave the record
     and the same place would be drawn for again and again."""
-    assert TRACKER_MIN_HOLD_KM == 8.0
+    assert MIN_HOLD_KM == 50.0
     drifting = [displaced(*BATTERY, 0.2 * (i % 5), 73.0 * i) for i in range(40)]
     bare = _store()
     for lat, lon in drifting:
@@ -357,18 +394,18 @@ def test_a_tracker_s_hold_is_never_shorter_than_the_minimum():
             lon,
             radius_km=16.0,
             hysteresis_pct=1.0,
-            min_hold_km=TRACKER_MIN_HOLD_KM,
+            min_hold_km=MIN_HOLD_KM,
         )
         for lat, lon in drifting
     }
     assert len(held) == 1
     (lock,) = locks
-    assert lock.hold_km == 8.0
+    assert lock.hold_km == MIN_HOLD_KM
 
 
 def test_the_minimum_does_not_shorten_a_longer_hold_and_enlarges_the_request():
-    long = _at(_store(), *BATTERY, min_hold_km=TRACKER_MIN_HOLD_KM)
-    assert long.hold_km == 50.0  # 50% of 100 km
+    long = _at(_store(), *BATTERY, radius_km=160.0, min_hold_km=MIN_HOLD_KM)
+    assert long.hold_km == 80.0  # 50% of 160 km
     short = _at(_store(), *BATTERY, radius_km=4.0, hysteresis_pct=50.0, min_hold_km=8.0)
     assert short.hold_km == 8.0
     assert short.request_radius_km(4.0) == pytest.approx(
@@ -386,25 +423,65 @@ def test_a_minimum_hold_that_is_not_usable_is_refused(minimum):
     assert len(store) == 0
 
 
-def test_a_record_keeps_the_hold_it_was_made_with():
-    """A change of radius or hysteresis applies to records made afterwards."""
+def test_a_record_is_reached_by_the_hold_of_whoever_asks():
+    """The hold is how far the asker may be from a record's place and still
+    use it, so it is the asker's own, and the record returned carries it:
+    the request has to cover every position that asker may be at."""
     store = _store()
-    first = _at(store, *BATTERY)  # hold 50 km
-    assert _at(store, *_north(40.0), radius_km=16.0, hysteresis_pct=10.0) == first
-    small = _at(store, *_north(60.0), radius_km=16.0, hysteresis_pct=10.0)
-    assert small.hold_km == pytest.approx(1.6)
+    first = _at(store, *BATTERY)  # asked with a hold of 50 km
+    assert first.hold_km == 50.0
+    near = _at(store, *BATTERY, radius_km=16.0, hysteresis_pct=10.0)
+    assert near.hold_km == pytest.approx(1.6)
+    assert (near.lat, near.lon, near.centre) == (first.lat, first.lon, first.centre)
+    assert near.request_radius_km(16.0) == pytest.approx(
+        16.0 + first.offset_max_km + 1.6 + SLACK_KM
+    )
+    # 40 km out the short hold does not reach the record, and the long one does.
+    assert _at(store, *_north(40.0)) == first
+    small = _at(store, *_north(40.0), radius_km=16.0, hysteresis_pct=10.0)
+    assert (small.lat, small.lon) != (first.lat, first.lon)
+    assert len(store) == 2
 
 
 _STEP = st.tuples(st.floats(0.0, 360.0), st.floats(0.0, 90.0))
 
 
-def _reaching(rows: list[list[float]], lat: float, lon: float) -> list[int]:
-    """Every record whose radius contains the position, by a plain pass."""
+def _reaching(
+    rows: list[list[float]], lat: float, lon: float, hold: float, need: float = 0.0
+) -> list[int]:
+    """Every record within the asker's hold of the position whose offset range
+    is wide enough for the asker, by a plain pass."""
     return [
         i
         for i, row in enumerate(rows)
-        if haversine_km(lat, lon, row[0], row[1]) <= row[2] + SLACK_KM
+        if haversine_km(lat, lon, row[0], row[1]) <= hold + SLACK_KM
+        and row[5] >= need - 0.01
     ]
+
+
+def _expected(
+    rows: list[list[float]],
+    reached: list[int],
+    current: int | None,
+    lat: float,
+    lon: float,
+) -> int:
+    """Which of the records reached the rule picks: the nearest, the first made
+    of two equally near, or the one in use when no other is a kilometre nearer."""
+    away = {i: haversine_km(lat, lon, rows[i][0], rows[i][1]) for i in reached}
+    best = min(reached, key=lambda i: (away[i], i))
+    if current in away and away[current] - away[best] < SWITCH_MARGIN_KM:
+        return current
+    return best
+
+
+def _reloaded(store: LockStore) -> LockStore:
+    """The same records with none in force, as after a file is salvaged."""
+    stored = store.as_dict()
+    stored["current"] = None
+    loaded, problem = LockStore.from_dict(stored, rng=random.Random(99))
+    assert problem is None
+    return loaded
 
 
 @given(
@@ -424,7 +501,9 @@ def test_over_any_journey_the_request_covers_the_radius_and_nothing_is_redrawn(
         lat, lon = displaced(lat, lon, km, bearing)
         lat = max(-90.0, min(90.0, lat))
         before = _records(store)
-        reached = _reaching(before, lat, lon)
+        reached = _reaching(
+            before, lat, lon, hold_km(radius, pct), offset_range_km(radius)[1]
+        )
         lock = _at(store, lat, lon, radius_km=radius, hysteresis_pct=pct)
         # The circle asked about contains the circle wanted.
         to_centre = haversine_km(lat, lon, *lock.centre)
@@ -450,21 +529,23 @@ def test_over_any_journey_the_request_covers_the_radius_and_nothing_is_redrawn(
     pct=st.sampled_from([5.0, 25.0, 100.0]),
 )
 @settings(max_examples=200)
-def test_the_record_taken_up_is_the_first_made_that_reaches(points, probe, pct):
-    """The cells the search looks in must not hide an earlier record."""
+def test_the_record_taken_up_is_the_nearest_that_reaches(points, probe, pct):
+    """The cells the search looks in must not hide a nearer record."""
     store = _store(3)
     for lat, lon in points:
         _at(store, lat, lon, hysteresis_pct=pct)
     rows = _records(store)
     far = displaced(45.0, 60.0, 0.0, 0.0)
     _at(store, *far, hysteresis_pct=0.0)  # leave every record
-    rows = _records(store)[:-1]
-    reached = _reaching(rows, *probe)
+    rows = _records(store)
+    reached = _reaching(rows, *probe, hold_km(RADIUS, pct))
+    current = store.as_dict()["current"]
+    store.changed = True
     lock = _at(store, *probe, hysteresis_pct=pct)
     if not reached:
         assert [lock.lat, lock.lon] not in [row[:2] for row in rows]
         return
-    assert [lock.lat, lock.lon] == rows[min(reached)][:2]
+    assert [lock.lat, lock.lon] == rows[_expected(rows, reached, current, *probe)][:2]
 
 
 @given(
@@ -477,7 +558,7 @@ def test_the_record_taken_up_is_the_first_made_that_reaches(points, probe, pct):
     pct=st.floats(0.0, 100.0),
 )
 @settings(max_examples=300)
-def test_anywhere_on_earth_the_record_taken_up_is_the_first_made_that_reaches(
+def test_anywhere_on_earth_the_record_taken_up_is_the_nearest_that_reaches(
     points, radius, pct
 ):
     """High latitudes, the antimeridian, holds of thousands of kilometres and
@@ -492,16 +573,17 @@ def test_anywhere_on_earth_the_record_taken_up_is_the_first_made_that_reaches(
         rows = _records(store)
         current = store.as_dict()["current"]
         store.changed = True
-        reached = _reaching(rows, lat, lon)
+        reached = _reaching(
+            rows, lat, lon, hold_km(radius, pct), offset_range_km(radius)[1]
+        )
         lock = _at(store, lat, lon, radius_km=radius, hysteresis_pct=pct)
         if not reached:
             assert len(store) == len(rows) + 1
             continue
         assert len(store) == len(rows)
-        if current in reached:
-            assert [lock.lat, lock.lon] == rows[current][:2]  # still held
-            continue
-        assert [lock.lat, lock.lon] == rows[min(reached)][:2]
+        assert [lock.lat, lock.lon] == rows[
+            _expected(rows, reached, current, lat, lon)
+        ][:2]
 
 
 def test_records_are_found_across_the_antimeridian_and_at_the_pole():
@@ -591,7 +673,7 @@ def test_a_journey_repeated_draws_only_the_first_time(radius, pct):
     The way back is not held to one order. The record taken up when a hold is
     left is the first made that reaches the position of that report, and the
     report falls somewhere different on every drive."""
-    trips = _five_round_trips(_store(), radius, pct, TRACKER_MIN_HOLD_KM)
+    trips = _five_round_trips(_store(), radius, pct, MIN_HOLD_KM)
     counts = [count for count, *_ in trips]
     assert counts[0] > 1
     assert counts == [counts[0]] * 5
@@ -607,7 +689,7 @@ def test_a_journey_repeated_draws_only_the_first_time(radius, pct):
 def test_the_same_journey_with_remembering_off_draws_on_every_trip():
     """What the option costs: each end is seen through a new record, and so a
     new apparent centre, on every one of the five trips."""
-    trips = _five_round_trips(_store(remember=False), 16.0, 10.0, TRACKER_MIN_HOLD_KM)
+    trips = _five_round_trips(_store(remember=False), 16.0, 10.0, MIN_HOLD_KM)
     assert len({far_end for *_, far_end, _near in trips}) == 5
     assert len({near_end for *_, near_end in trips}) == 5
     assert all(count == 1 for count, *_ in trips)
@@ -630,7 +712,7 @@ def _centroid_miss_km(seed: int, trips: int, *, remember: bool) -> float:
                 lon,
                 radius_km=16.0,
                 hysteresis_pct=50.0,
-                min_hold_km=TRACKER_MIN_HOLD_KM,
+                min_hold_km=MIN_HOLD_KM,
             )
             if now != lock:
                 lock = now
@@ -649,8 +731,9 @@ def _centroid_miss_km(seed: int, trips: int, *, remember: bool) -> float:
 def test_the_centres_along_a_journey_average_back_toward_it():
     """Each record draws its own offset, 24 km or more from its place, so the
     centres along a drive fall to every side of it and their centroid comes
-    back toward the road: a median of some 9 km on this 130 km drive, which
-    makes about 16 records. The module says so; this holds it to the figure.
+    back toward the road: a median of some 22 km on this 130 km drive, which
+    makes about three records at the 50 km minimum hold. The module says so;
+    this holds it to the figure.
 
     Driving it again does not bring the centroid nearer while records are
     remembered, because the same centres are seen again. With remembering
@@ -660,16 +743,16 @@ def test_the_centres_along_a_journey_average_back_toward_it():
     again = statistics.median(_centroid_miss_km(s, 5, remember=True) for s in seeds)
     afresh = statistics.median(_centroid_miss_km(s, 5, remember=False) for s in seeds)
 
-    assert 6.0 < once < 12.0  # nowhere near the 24 km of a single centre
-    assert abs(again - once) < 2.0
+    assert 15.0 < once < 30.0  # three centres, where one is 24 km off or more
+    assert abs(again - once) < 6.0
     assert afresh < 0.5 * once
 
 
 def test_the_minimum_hold_changes_the_request_far_less_often_on_a_journey():
     """A 16 km radius at 10% holds for 1.6 km, about one report in two. The
-    8 km minimum changes the request a quarter as often."""
+    50 km minimum changes the request far less often than a third as often."""
     bare = _five_round_trips(_store(), 16.0, 10.0, 0.0)
-    held = _five_round_trips(_store(), 16.0, 10.0, TRACKER_MIN_HOLD_KM)
+    held = _five_round_trips(_store(), 16.0, 10.0, MIN_HOLD_KM)
     assert len(held[0][1]) * 3 < len(bare[0][1])
     assert held[0][0] * 3 < bare[0][0]
 
@@ -690,7 +773,10 @@ class _Travel(RuleBasedStateMachine):
 
     def _poll(self) -> LockRecord:
         before = _records(self.store)
-        reached = _reaching(before, *self.at)
+        current = self.store.as_dict()["current"]
+        self.store.changed = True
+        hold = max(hold_km(self.radius, self.pct), self.minimum)
+        reached = _reaching(before, *self.at, hold, offset_range_km(self.radius)[1])
         lock = self.store.lock_for(
             *self.at,
             radius_km=self.radius,
@@ -706,7 +792,8 @@ class _Travel(RuleBasedStateMachine):
         assert to_centre + self.radius <= lock.request_radius_km(self.radius) + 1e-6
         if reached:
             assert [row[:6] for row in after] == [row[:6] for row in before]
-            assert [lock.lat, lock.lon] in [before[i][:2] for i in reached]
+            pick = _expected(before, reached, current, *self.at)
+            assert [lock.lat, lock.lon] == before[pick][:2]
         else:
             assert [lock.lat, lock.lon] == after[-1][:2]
         return lock
@@ -725,7 +812,7 @@ class _Travel(RuleBasedStateMachine):
     @rule(
         radius=st.sampled_from([0.0, 5.0, 16.0, 100.0, 400.0]),
         pct=st.sampled_from([0.0, 10.0, 50.0, 100.0]),
-        minimum=st.sampled_from([0.0, TRACKER_MIN_HOLD_KM]),
+        minimum=st.sampled_from([0.0, MIN_HOLD_KM]),
     )
     def change_the_settings(self, radius: float, pct: float, minimum: float) -> None:
         self.radius, self.pct, self.minimum = radius, pct, minimum
@@ -878,7 +965,10 @@ def test_every_record_this_module_makes_is_one_it_accepts_back(
     loaded, problem = LockStore.from_dict(json.loads(json.dumps(store.as_dict())))
     assert problem is None
     assert len(loaded) == 1
-    assert _at(loaded, lat, lon, radius_km=radius, hysteresis_pct=pct) == lock
+    again = _at(
+        loaded, lat, lon, radius_km=radius, hysteresis_pct=pct, min_hold_km=minimum
+    )
+    assert again == lock
 
 
 def test_what_is_stored_is_seven_numbers_a_record_and_under_50_bytes():
@@ -888,7 +978,8 @@ def test_what_is_stored_is_seven_numbers_a_record_and_under_50_bytes():
     _journey(store)
     lock = _at(store, 40.123456789, -74.987654321)
     assert (lock.lat, lock.lon) == (40.12346, -74.98765)
-    assert _at(store, 40.123456789, -74.987654321, hysteresis_pct=0.0) == lock
+    same = _at(store, 40.123456789, -74.987654321, hysteresis_pct=0.0)
+    assert (same.lat, same.lon, same.centre) == (lock.lat, lock.lon, lock.centre)
     _at(store, *_north(200.0))
     stored = store.as_dict()
     for row in stored["records"]:
@@ -1438,3 +1529,287 @@ def test_text_made_to_be_slow_to_search_is_not(text):
 
     assert len(store) == 0
     assert time.perf_counter() - began < 5.0
+
+
+# ---------------------------------------------------------------------------
+# One store for an installation: several entries, fixed points
+# ---------------------------------------------------------------------------
+
+_LOCAL = {"radius_km": 0.0, "hysteresis_pct": 50.0, "min_hold_km": MIN_HOLD_KM}
+
+
+def _approach(store: LockStore, owner: str, bearing: float, seed: int) -> LockRecord:
+    """Drive in to the Battery from 160 km out and stop there."""
+    rnd = random.Random(seed)
+    out = 160.0
+    lock = None
+    while out > 0.0:
+        lock = _at(store, *displaced(*BATTERY, out, bearing), owner=owner, **_LOCAL)
+        out -= rnd.uniform(0.4, 2.5)
+    for _ in range(3):
+        lock = _at(store, *BATTERY, owner=owner, **_LOCAL)
+    assert lock is not None
+    return lock
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_devices_arriving_from_four_sides_rest_on_one_record(seed):
+    """What the shared store is for. Each device drew its own records on the
+    road in, and in the house every one of them asks from the same centre.
+    Once all are in, each takes the nearest record, which is the same for a
+    device in the same place."""
+    store = _store(seed)
+    for n, bearing in enumerate((0.0, 90.0, 180.0, 270.0)):
+        _approach(store, f"phone-{n}", bearing + seed, 100 * seed + n)
+    resting = {
+        _at(store, *BATTERY, owner=f"phone-{n}", **_LOCAL).centre for n in range(4)
+    }
+    assert len(resting) == 1
+
+
+def test_each_entry_has_its_own_record_in_force():
+    store = _store()
+    here = _at(store, *BATTERY, owner="a", **_LOCAL)
+    there = _at(store, *_north(400.0), owner="b", **_LOCAL)
+    assert here.centre != there.centre
+    assert _at(store, *BATTERY, owner="a", **_LOCAL) == here
+    assert _at(store, *_north(400.0), owner="b", **_LOCAL) == there
+    assert len(store) == 2
+    stored = store.as_dict()
+    assert stored["in_force"] == {"a": 0, "b": 1}
+    assert stored["current"] is None  # nobody asked without a name
+
+
+def test_a_seeded_point_is_where_every_approach_ends():
+    """With a record on the house before anyone arrives, no record drawn on a
+    road in lies within 50 km of it, so nothing can be nearer and the house
+    has one centre from the first evening."""
+    store = _store(5)
+    assert store.seed([BATTERY], today=DAY) == 1
+    assert store.seed([BATTERY], today=DAY) == 0
+    (home,) = _records(store)
+    assert home[:2] == [round(BATTERY[0], 5), round(BATTERY[1], 5)]
+    for n, bearing in enumerate((10.0, 100.0, 190.0, 280.0)):
+        lock = _approach(store, f"phone-{n}", bearing, n)
+        assert (lock.lat, lock.lon) == tuple(home[:2])
+    for row in _records(store)[1:]:
+        assert haversine_km(*BATTERY, row[0], row[1]) > MIN_HOLD_KM
+
+
+def test_fixed_points_near_each_other_share_a_record_and_distant_ones_do_not():
+    store = _store()
+    garage = displaced(*BATTERY, 15.0, 45.0)
+    second_house = _north(300.0)
+    assert store.seed([BATTERY, garage, second_house], today=DAY) == 2
+    places = [tuple(row[:2]) for row in _records(store)]
+    assert places == [
+        (round(BATTERY[0], 5), round(BATTERY[1], 5)),
+        (round(second_house[0], 5), round(second_house[1], 5)),
+    ]
+    at_the_garage = _at(store, *garage, owner="phone", **_LOCAL)
+    assert (at_the_garage.lat, at_the_garage.lon) == places[0]
+    assert len(store) == 2
+
+
+def test_a_fixed_entry_beside_a_seeded_point_uses_its_record():
+    """The home configured in Home Assistant and the coordinates typed into
+    an entry are rarely the same to the metre. With the minimum hold the
+    entry reaches the record 200 m away and draws nothing."""
+    store = _store()
+    store.seed([BATTERY], today=DAY)
+    entry = _at(store, *_north(0.2), owner="home-entry", **_LOCAL)
+    assert (entry.lat, entry.lon) == (round(BATTERY[0], 5), round(BATTERY[1], 5))
+    assert len(store) == 1
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        None,
+        7,
+        "40.7,-74.0",
+        [None, "x", (91.0, 0.0), (0.0, 181.0), (1.0,), (1.0, 2.0, 3.0)],
+        [(float("nan"), 0.0), (True, 0.0), ("40", "-74"), {}, [[]]],
+    ],
+)
+def test_a_list_of_fixed_points_that_is_not_one_stops_nothing(points):
+    """It comes from what a user has configured: zones, a home, entries."""
+    store = _store()
+    assert store.seed(points, today=DAY) == 0
+    assert len(store) == 0 and not store.changed
+    assert (
+        store.seed([*(points if isinstance(points, list) else []), BATTERY], today=DAY)
+        == 1
+    )
+
+
+def test_a_record_is_drawn_from_the_widest_range_any_entry_has():
+    """A 400 km entry and a 0 km entry in one house. Whichever comes home
+    first, the record suits both, so the house has one centre and the order
+    does not matter."""
+    for first, second in (("small", "big"), ("big", "small")):
+        store = _store()
+        store.claim("small", radius_km=0.0)
+        store.claim("big", radius_km=400.0)
+        radius = {"small": 0.0, "big": 400.0}
+        one = _at(
+            store,
+            *BATTERY,
+            owner=first,
+            radius_km=radius[first],
+            min_hold_km=MIN_HOLD_KM,
+        )
+        two = _at(
+            store,
+            *BATTERY,
+            owner=second,
+            radius_km=radius[second],
+            min_hold_km=MIN_HOLD_KM,
+        )
+        assert one.centre == two.centre
+        assert one.offset_max_km == two.offset_max_km == 140.0
+        assert len(store) == 1
+    # Without the claim the small entry cannot know, and the big one draws.
+    store = _store()
+    _at(store, *BATTERY, owner="small", **_LOCAL)
+    wide = _at(store, *BATTERY, owner="big", radius_km=400.0, min_hold_km=MIN_HOLD_KM)
+    assert wide.offset_max_km == 140.0 and len(store) == 2
+    # The small entry never moves to a narrower record than it has.
+    assert _at(store, *BATTERY, owner="small", **_LOCAL).offset_max_km == pytest.approx(
+        56.33
+    )
+
+
+def test_records_are_remembered_unless_every_entry_has_that_switched_off():
+    store = _store()
+    store.claim("a", radius_km=0.0, remember=False)
+    store.claim("b", radius_km=0.0, remember=True)
+    for km in (0.0, 120.0, 240.0, 360.0):
+        _at(store, *_north(km), owner="a", **_LOCAL)
+    assert len(store) == 4
+
+    store.claim("b", radius_km=0.0, remember=False)
+    store.seed([BATTERY], today=DAY)  # the home is the first record, made above
+    _at(store, *_north(240.0), owner="b", **_LOCAL)
+    _at(store, *_north(480.0), owner="a", **_LOCAL)
+    places = sorted(
+        round(haversine_km(*BATTERY, row[0], row[1])) for row in _records(store)
+    )
+    assert places == [0, 240, 480]  # the seeded home, and the two in force
+
+
+def test_an_entry_unloaded_keeps_its_record_and_one_removed_gives_it_up():
+    store = _store(remember=False)
+    store.claim("a", radius_km=0.0, remember=False)
+    store.claim("b", radius_km=0.0, remember=False)
+    _at(store, *BATTERY, owner="a", **_LOCAL)
+    there = _at(store, *_north(300.0), owner="b", **_LOCAL)
+    store.release("b")
+    _at(store, *_north(600.0), owner="a", **_LOCAL)
+    assert len(store) == 2  # b's is still held for it
+    store.claim("b", radius_km=0.0, remember=False)
+    assert _at(store, *_north(300.0), owner="b", **_LOCAL) == there
+    store.as_dict()
+    store.forget("b")
+    assert len(store) == 1 and store.changed
+    assert "b" not in store.as_dict()["in_force"]
+    store.forget("never-there")
+    assert not store.changed
+
+
+def test_the_records_in_force_and_the_seeded_ones_survive_a_restart():
+    store = _store(4)
+    store.seed([BATTERY, _north(300.0)], today=DAY)
+    a = _at(store, *BATTERY, owner="a", **_LOCAL)
+    b = _at(store, *_north(520.0), owner="b", **_LOCAL)
+    stored = json.loads(json.dumps(store.as_dict()))
+    assert stored["seeded"] == [0, 1] and stored["in_force"] == {"a": 0, "b": 2}
+
+    loaded, problem = LockStore.from_dict(stored, rng=random.Random(8))
+    assert problem is None and not loaded.changed
+    assert _at(loaded, *BATTERY, owner="a", **_LOCAL) == a
+    assert _at(loaded, *_north(520.0), owner="b", **_LOCAL) == b
+    assert loaded.seed([BATTERY, _north(300.0)], today=DAY) == 0
+
+    # Read by a store that does not remember: the seeded records are kept
+    # with those in force, so the home is not drawn for again.
+    lean, problem = LockStore.from_dict(stored, remember=False, rng=random.Random(8))
+    assert problem is None and len(lean) == 3
+    assert lean.seed([BATTERY, _north(300.0)], today=DAY) == 0
+    assert _at(lean, *BATTERY, owner="a", **_LOCAL).centre == a.centre
+
+
+@pytest.mark.parametrize(
+    "in_force",
+    [
+        [0, 1],
+        "a",
+        {"a": 99},
+        {"a": -1},
+        {"a": True},
+        {"a": "0"},
+        {"a": None, "b": 0},
+        {1: 0},
+        {"x" * 65: 0},
+        {"": 0},
+    ],
+)
+def test_a_file_whose_records_in_force_are_not_what_was_written_still_loads(in_force):
+    store = _store()
+    for km in (0.0, 120.0):
+        _at(store, *_north(km), owner="a", **_LOCAL)
+    stored = json.loads(json.dumps(store.as_dict()))
+    stored["in_force"] = in_force
+    stored["seeded"] = [0, 99, -1, True, "1", None, [0]]
+
+    loaded, _problem = LockStore.from_dict(stored)
+
+    assert len(loaded) == 2
+    again = loaded.as_dict()
+    assert all(index in (0, 1) for index in again["in_force"].values())
+    assert again["seeded"] == [0]
+    lock = _at(loaded, *BATTERY, owner="a", **_LOCAL)
+    assert haversine_km(*BATTERY, lock.lat, lock.lon) < 0.01
+
+
+@pytest.mark.parametrize("owner", [None, 7, b"a", ["a"], "x" * 65])
+def test_a_name_that_is_not_one_is_refused(owner):
+    store = _store()
+    with pytest.raises(ValueError, match="owner"):
+        _at(store, *BATTERY, owner=owner)
+    with pytest.raises(ValueError, match="owner"):
+        store.claim(owner, radius_km=0.0)
+    assert len(store) == 0
+
+
+def test_room_is_never_made_by_dropping_a_record_another_entry_is_on():
+    store = _store(max_records=4)
+    home = _at(store, *BATTERY, owner="at-home", day=DAY, **_LOCAL)
+    for n in range(1, 30):
+        _at(store, *_north(120.0 * n), owner="traveller", day=DAY + n, **_LOCAL)
+    assert len(store) <= 4
+    assert _at(store, *BATTERY, owner="at-home", day=DAY + 40, **_LOCAL) == home
+
+
+def _polled_together(seed: int) -> tuple[LockStore, list[tuple[float, float]]]:
+    store = _store(seed)
+    together = threading.Barrier(6)
+    centres: list[tuple[float, float]] = []
+
+    def poll(name: str) -> None:
+        together.wait()
+        centres.append(_at(store, *BATTERY, owner=name, **_LOCAL).centre)
+
+    threads = [threading.Thread(target=poll, args=(f"e{n}",)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return store, centres
+
+
+def test_two_entries_polling_at_once_in_one_place_draw_once():
+    """Look, then draw, under one lock: neither can miss the other's record."""
+    for attempt in range(20):
+        store, centres = _polled_together(attempt)
+        assert len(store) == 1 and len(set(centres)) == 1 and len(centres) == 6

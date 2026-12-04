@@ -120,7 +120,7 @@ custom_components/cap_alerts/
     austria_lambert.py    # EPSG:31287 (MGI / Austria Lambert) → WGS84 without pyproj: LCC 2SP inverse + EPSG:1618 Helmert, nesting-preserving coordinate walker
     nws_zone_data.py      # the NWS zone dataset on disk (#316): one fixed path in .storage, loads only a file whose SHA-256 is in KNOWN_ZONE_DATA (every published dataset, so an older file survives an upgrade), read in the executor on first use and never at setup, one ZoneSet shared by the entries that hold it and dropped when the last lets go
     nws_zones.py          # local NWS zone resolver (#316), stdlib only, no HA imports: ZoneSet.from_lines reads the line-per-zone dataset (header counts, end-of-file line, SHA-256; refuses a partial file), nearby zones for the request, containing zones with the land-sea rule for matching, tracker hysteresis
-    nws_offset.py         # where the NWS zone request is calculated from (#316), stdlib only, no HA imports: an apparent centre a random 15 to 35% of the radius (never from a range below 15 to 35 miles) from the true position, a request radius enlarged by the largest possible offset plus the hold distance, and lock records (point, hold radius, offset) so that ground covered before gives the request it gave before; at most 20,000 records, and remembering can be switched off; from_dict leaves out a stored record that could not have been made and keeps the rest, and salvage recovers every record still written whole in the text of a file that no longer reads as a document
+    nws_offset.py         # where the NWS zone request is calculated from (#316), stdlib only, no HA imports: an apparent centre a random 15 to 35% of the radius (never from a range below 15 to 35 miles) from the true position, a request radius enlarged by the largest possible offset plus the hold distance, and lock records in one LockStore for the whole installation: each entry (owner) has its own record in force; the record used at a position is the nearest within the asker's hold (never under MIN_HOLD_KM, 50 km), given up only for one nearer by SWITCH_MARGIN_KM, so devices in one place agree whatever road they came by; seed() puts a record on each fixed point first; claim() tells it the entries' radii so a record is drawn from the widest offset range; as_dict/from_dict/salvage carry it to and from storage
     nws_matching.py       # which NWS alerts are within the radius of a point, decided locally (#316), no HA imports: request_codes names every zone in the circle it is given (the enlarged circle around the apparent centre from nws_offset.py, never the true position) and split_codes divides a list too long for one request; place_alerts marks each alert in the reply as here (what point= would return: polygon alerts by exact containment, zone-only alerts through zones within each zone's simplification tolerance of the point, land-sea rule banded the same way) or nearby with its distance, and discards only what can be shown to lie beyond the radius; strict_zones reproduces point=
     twc.py                # U.S. Tsunami Warning Centers: a region's two product slots on tsunami.gov (revalidated) → each one's latest CAP bulletin; identity is product + incident, identifier/references product-qualified (PTWC reuses them across products), Tsunami Cancellation ends
   manifest.json
@@ -255,7 +255,8 @@ checks that local resolution plus local matching returns the same alerts as
 it on days with real weather. `scan` shows where polygon warnings are in
 effect, and `run --storm` aims the check at those areas. It makes the
 request the local mode makes (zones around an apparent centre from
-`providers/nws_offset.py`, split when the list is long), places the alerts
+`providers/nws_offset.py`, covering the entry's radius, 0 unless `--radius`
+is given, and the 50 km minimum hold; split when the list is long), places the alerts
 with the integration's own matching (`providers/nws_matching.py`), and
 compares those placed here with `point=`: `MATCH`, `MATCH+` (everything
 `point=` returned, plus alerts that only the tolerance admitted: a zone
@@ -263,13 +264,13 @@ within it, or a containing zone whose edge is within it) or `DIFFER`. Only
 `DIFFER` fails. A point that differs is written to disk at once with both
 replies, in a `*-probe-*.jsonl` file that git ignores.
 `tests/test_nws_zone_parity.py` runs the check against a stand-in for the
-service, so the three verdicts and the splitting of a long request are
-tested without the network.
+service, so the three verdicts, the splitting of a long request and the
+reach of the hold are tested without the network.
 
 `scripts/nws_local_cost.py` (read-only) measures what a local-mode poll
 costs. `time` needs no network: it reports how long this machine takes to
-load the dataset, list the zones for a request and place a reply, at four
-radii, and is meant to be run on the hardware in question (on Home Assistant
+load the dataset, list the zones for a request and place a reply, at five
+radii from 0 (the default) to 400 km, and is meant to be run on the hardware in question (on Home Assistant
 OS, inside the core container with `--integration /config`). `size` asks the
 live service for what a poll would ask and reports the requests, the alerts
 and the bytes received and decompressed; run it on a busy day. Its requests

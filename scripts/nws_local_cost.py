@@ -7,7 +7,8 @@ Two commands, for the two figures the documentation needs.
     nws_local_cost.py size DATASET [LAT,LON ...]
 
 ``time`` uses no network. It loads the dataset, then at nine public places
-and four radii it does what one poll does apart from the request itself:
+and five radii, from 0 (an entry's when none is set) to 400 km, it does what
+one poll does apart from the request itself:
 draws an offset, lists the zones to ask about, and places a reply. The reply
 is made up, with one zone-only alert for every zone asked about, which is
 many times what the service has in effect on any day. That does not make the
@@ -63,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 API = "https://api.weather.gov"
-RADII_KM = (16.0, 100.0, 161.0, 400.0)
+RADII_KM = (0.0, 16.0, 100.0, 161.0, 400.0)
 HYSTERESIS_PCT = 50.0
 PAUSE_SECONDS = 0.5
 PLACES: tuple[tuple[str, float, float], ...] = (
@@ -91,7 +92,7 @@ def _integration(root: str | None) -> Any:
     from custom_components.cap_alerts.const import USER_AGENT
     from custom_components.cap_alerts.providers import nws_matching, nws_zones
     from custom_components.cap_alerts.providers.nws_offset import (
-        TRACKER_MIN_HOLD_KM,
+        MIN_HOLD_KM,
         LockStore,
     )
 
@@ -100,7 +101,7 @@ def _integration(root: str | None) -> Any:
         matching=nws_matching,
         zones=nws_zones,
         LockStore=LockStore,
-        min_hold_km=TRACKER_MIN_HOLD_KM,
+        min_hold_km=MIN_HOLD_KM,
     )
 
 

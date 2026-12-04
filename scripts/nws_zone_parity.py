@@ -9,6 +9,7 @@ A repeatable check for issue #316, meant to be re-run on days with real weather:
     scripts/nws_zone_parity.py run   nws_zones.jsonl.gz OK TX KS   # or name the states
     scripts/nws_zone_parity.py pick  nws_zones.jsonl.gz            # only print the points
     scripts/nws_zone_parity.py check nws_zones.jsonl.gz 40.7829,-73.9654 40.7357,-74.1724
+    scripts/nws_zone_parity.py run   nws_zones.jsonl.gz --radius 16  # as runs before December
 
 ``check`` asks the API two things for each point and compares them:
 
@@ -23,9 +24,14 @@ A repeatable check for issue #316, meant to be re-run on days with real weather:
 The candidate request is the one the local mode makes: the zone list is
 calculated around an apparent centre some distance from the point
 (``providers/nws_offset.py``), over a circle enlarged to cover the radius
-around the point, and a list longer than one request may carry is split. So
-the check also shows that a request calculated away from the point still
-returns everything ``point=`` does.
+around the point and every position the record holds for, at least
+``MIN_HOLD_KM`` (50 km) as for every entry, and a list longer than one request
+may carry is split. So the check also shows that a request calculated away
+from the point still returns everything ``point=`` does.
+
+The radius is the entry's: 0 unless ``--radius`` says otherwise, as for an
+entry with none set. Alerts within it but not at the point are counted as
+nearby. The runs before December used 16 km and no minimum hold.
 
 The local decision is the integration's own (``providers/nws_matching.py``),
 so this checks the code that ships, not a copy of it. Zone-only alerts are
@@ -143,7 +149,7 @@ from custom_components.cap_alerts.providers.nws_matching import (
     split_codes,
     strict_zones,
 )
-from custom_components.cap_alerts.providers.nws_offset import LockStore
+from custom_components.cap_alerts.providers.nws_offset import MIN_HOLD_KM, LockStore
 from custom_components.cap_alerts.providers.nws_zones import (
     KM_PER_DEGREE,
     Zone,
@@ -154,7 +160,10 @@ from custom_components.cap_alerts.providers.nws_zones import (
 )
 
 API = "https://api.weather.gov"
-RADIUS_KM, HYSTERESIS_PCT = 16.0, 50.0
+# An entry's radius and hysteresis unless they are set, and the largest radius
+# the options accept without asking again.
+RADIUS_KM, HYSTERESIS_PCT = 0.0, 50.0
+MOST_RADIUS_KM = 400.0
 PER_CASE = 2
 
 # What NWS calls storm-based warnings: issued for one storm, with a polygon
@@ -263,8 +272,15 @@ def _keep(save: Path, record: dict[str, Any]) -> None:
     print(f"     saved, with both replies: {save}")
 
 
-def check(zones: ZoneSet, points: list[Point], save: Path | None = None) -> int:
+def check(
+    zones: ZoneSet,
+    points: list[Point],
+    save: Path | None = None,
+    radius_km: float | None = None,
+) -> int:
     """Compare ``point=`` with the local decision for each point. Returns how many fail.
+
+    ``radius_km`` is the entry's radius, ``RADIUS_KM`` when not given.
 
     With ``save``, every point that differs is appended to that file as one
     line of JSON: the point, the zones, what was asked, and both replies.
@@ -281,18 +297,24 @@ def check(zones: ZoneSet, points: list[Point], save: Path | None = None) -> int:
                  polygon the point is inside or a zone it is well inside.
                  Either is a real difference
     """
+    radius = RADIUS_KM if radius_km is None else radius_km
     failing = 0
     for lat, lon in points:
         strict = strict_zones(zones, lat, lon)
         counted = matching_zones(zones, lat, lon)
         lock = LockStore().lock_for(
-            lat, lon, radius_km=RADIUS_KM, hysteresis_pct=HYSTERESIS_PCT, today=0
+            lat,
+            lon,
+            radius_km=radius,
+            hysteresis_pct=HYSTERESIS_PCT,
+            today=0,
+            min_hold_km=MIN_HOLD_KM,
         )
         centre = lock.centre
-        codes = request_codes(zones, *centre, lock.request_radius_km(RADIUS_KM))
+        codes = request_codes(zones, *centre, lock.request_radius_km(radius))
         reference = get(f"{API}/alerts/active?point={lat},{lon}")["features"]
         candidates, requests = zone_alerts(codes)
-        placed = place_alerts(zones, candidates, lat, lon, RADIUS_KM)
+        placed = place_alerts(zones, candidates, lat, lon, radius)
         local = _ids([where.feature for where in placed if where.here])
         nearby = sum(not where.here for where in placed)
         local_strict = _ids(applicable_alerts(candidates, lat, lon, strict))
@@ -329,7 +351,7 @@ def check(zones: ZoneSet, points: list[Point], save: Path | None = None) -> int:
         print(
             f"   point= {len(wanted)}   zone= {len(candidates)}   "
             f"here -> {len(local)} (strict {len(local_strict)})   "
-            f"nearby within {RADIUS_KM:g} km -> {nearby}   {verdict}"
+            f"nearby within {radius:g} km -> {nearby}   {verdict}"
         )
         for alert_id in sorted(missing):
             print(f"     missing locally        : {events[alert_id]}  ({alert_id})")
@@ -348,7 +370,8 @@ def check(zones: ZoneSet, points: list[Point], save: Path | None = None) -> int:
                         timespec="seconds"
                     ),
                     "point": [lat, lon],
-                    "radius_km": RADIUS_KM,
+                    "radius_km": radius,
+                    "min_hold_km": MIN_HOLD_KM,
                     "containing": named,
                     "within_the_band": sorted(
                         f"{layer}:{code}" for layer, code in counted - strict
@@ -699,6 +722,18 @@ def _point(text: str) -> Point:
     return lat, lon
 
 
+def _radius(text: str) -> float:
+    try:
+        radius = float(text)
+    except ValueError:
+        radius = math.nan
+    if not 0.0 <= radius <= MOST_RADIUS_KM:  # also refuses nan
+        raise argparse.ArgumentTypeError(
+            f"a radius from 0 to {MOST_RADIUS_KM:g} km, not {text!r}"
+        )
+    return radius
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -737,6 +772,14 @@ def main() -> int:
     sub.add_argument("points", nargs="+", type=_point, metavar="LAT,LON")
     for name in ("run", "check"):
         commands.choices[name].add_argument(
+            "--radius",
+            type=_radius,
+            default=RADIUS_KM,
+            metavar="KM",
+            help=f"the entry's radius (default {RADIUS_KM:g}, as when none is set; "
+            "16 as in the runs before December)",
+        )
+        commands.choices[name].add_argument(
             "--save",
             type=Path,
             metavar="FILE",
@@ -759,7 +802,7 @@ def main() -> int:
     )
     save = getattr(args, "save", None) or probe_file()
     if args.command == "check":
-        return 1 if check(zones, args.points, save) else 0
+        return 1 if check(zones, args.points, save, args.radius) else 0
     states = [s.upper() for s in args.states]
     if not states and args.storm:
         states = storm_areas(scan())
@@ -771,7 +814,8 @@ def main() -> int:
     print_chosen(chosen)
     if args.command == "pick":
         return 0
-    return 1 if check(zones, [(lat, lon) for _, lat, lon, _, _ in chosen], save) else 0
+    points = [(lat, lon) for _, lat, lon, _, _ in chosen]
+    return 1 if check(zones, points, save, args.radius) else 0
 
 
 if __name__ == "__main__":
