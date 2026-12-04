@@ -296,7 +296,13 @@ class _TimedListener(_AlertTracker):
         ):
             self._disarm(entity_id)
             return
-        fire_at = when + self._offset
+        try:
+            fire_at = when + self._offset
+        except OverflowError:
+            # The offset carries the time past the first or last date there
+            # is, so there is no moment to fire at.
+            self._disarm(entity_id)
+            return
         armed = self._timers.get(entity_id)
         if armed is not None and armed[0] == fire_at:
             return
