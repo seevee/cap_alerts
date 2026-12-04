@@ -457,8 +457,9 @@ def test_at_the_smallest_zones_a_small_radius_shows_the_position_s_alerts_and_no
     build, real_zones
 ):
     """Someone who wants their own zone only sets a radius of a kilometre or
-    none. The tracker's minimum hold is 8 km, longer than some zones are
-    wide. The hold must not change what is shown: with one alert for every
+    none. Every entry's minimum hold is 50 km, longer than many zones are
+    wide, and the position may be anywhere within it on the same record. The
+    hold must not change what is shown: with one alert for every
     zone asked about, those placed are exactly the alerts of the zones the
     true position needs, none farther than the radius, and those placed here
     are exactly the zones that count for it."""
@@ -512,7 +513,7 @@ def test_at_the_smallest_zones_a_small_radius_shows_the_position_s_alerts_and_no
             ]
             for _ in range(3):
                 lat, lon = displaced(
-                    lat0, lon0, rnd.uniform(0.0, 8.0), rnd.uniform(0, 360)
+                    lat0, lon0, rnd.uniform(0.0, MIN_HOLD_KM), rnd.uniform(0, 360)
                 )
                 held = store.lock_for(
                     lat,
