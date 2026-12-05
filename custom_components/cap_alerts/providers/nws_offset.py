@@ -102,6 +102,7 @@ import secrets
 import threading
 from array import array
 from dataclasses import dataclass
+from itertools import islice
 from math import asin, atan2, ceil, cos, degrees, floor, pi, radians, sin, sqrt
 from typing import Any, Final, Protocol
 
@@ -421,18 +422,28 @@ class LockStore:
         two houses far apart have one each. Anything in ``points`` that is
         not a position is passed over: the list comes from what a user has
         configured, and one bad entry must not stop a poll. A seeded record
-        is in no request until a device is near it. Raises ``ValueError``
-        for a spacing that is not a usable number or is longer than 160 km,
-        the longest hold a record may keep.
+        is in no request until a device is near it.
+
+        A list read whole says which points are seeded: one it leaves out is
+        seeded no longer. A list that cannot be read whole, because it is not
+        a list, holds an entry that is not a position, or holds more than
+        1,000 points, only adds to them: the points seeded before stay
+        seeded, so that a store that does not remember keeps the home's
+        record while the device is away. Raises ``ValueError`` for a spacing
+        that is not a usable number or is longer than 160 km, the longest
+        hold a record may keep.
         """
         spacing = _checked(spacing_km, 0.0, _LONGEST_HOLD_KM, "spacing_km")
         day = _day(today)
         placed: list[tuple[float, float]] = []
         try:
-            pairs = list(points)[:_MAX_OWNERS]
+            pairs = list(islice(points, _MAX_OWNERS + 1))
         except TypeError:
             pairs = []
-        for pair in pairs:
+            whole = False
+        else:
+            whole = len(pairs) <= _MAX_OWNERS
+        for pair in pairs[:_MAX_OWNERS]:
             try:
                 lat, lon = pair
                 placed.append(
@@ -442,10 +453,11 @@ class LockStore:
                     )
                 )
             except (TypeError, ValueError):
-                continue
+                whole = False
         made = 0
         with self._guard:
             need = offset_range_km(self._widest(0.0))[1]
+            before = set(self._seeded)
             seeded: set[tuple[float, float]] = set()
             for lat, lon in placed:
                 index = self._nearest(lat, lon, spacing, need, None)
@@ -459,8 +471,9 @@ class LockStore:
                 # Known as seeded at once, so that making room for the next
                 # one cannot drop it.
                 self._seeded.add(place)
-            if seeded != self._seeded:
+            if whole:
                 self._seeded = seeded
+            if self._seeded != before:
                 self.changed = True
         return made
 

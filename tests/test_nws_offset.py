@@ -1780,6 +1780,59 @@ def test_the_longest_spacing_makes_a_record_that_survives_a_restart():
     assert loaded.seed([BATTERY], today=DAY, spacing_km=160.0) == 0
 
 
+@pytest.mark.parametrize(
+    "unreadable",
+    [None, 7, "40.7,-74.0", [(91.0, 0.0)], "far and a bad one", "1,001 points"],
+)
+def test_a_list_that_cannot_be_read_whole_keeps_the_earlier_seeds(unreadable):
+    """In a store that does not remember, a seed taken away lets the home's
+    record go while the device is away, and the home is drawn for again when
+    it comes back. What could be read is still seeded."""
+    far = _north(300.0)
+    if unreadable == "far and a bad one":
+        unreadable = [far, None]
+    elif unreadable == "1,001 points":
+        unreadable = [displaced(*far, 0.05 * i, 90.0) for i in range(1_001)]
+    store = _store(remember=False)
+    store.claim("car", radius_km=0.0, remember=False)
+    store.seed([BATTERY], today=DAY)
+    home = _at(store, *BATTERY, owner="car", **_LOCAL)
+    store.seed(unreadable, today=DAY)
+    _at(store, *_north(600.0), owner="car", **_LOCAL)  # away
+    assert _at(store, *BATTERY, owner="car", **_LOCAL).centre == home.centre
+
+
+def test_a_list_read_whole_says_which_points_are_seeded():
+    """A point it leaves out is seeded no longer, and an empty list leaves
+    none. A list that is not read whole adds, and takes nothing away."""
+    store = _store()
+    far = _north(300.0)
+    store.seed([BATTERY, far], today=DAY)
+    assert store.as_dict()["seeded"] == [0, 1]
+    store.seed([BATTERY], today=DAY)
+    assert store.as_dict()["seeded"] == [0]
+    store.seed([], today=DAY)
+    assert store.as_dict()["seeded"] == []
+    store.seed([far, None], today=DAY)
+    assert store.as_dict()["seeded"] == [1]
+    store.seed([BATTERY, "x"], today=DAY)
+    assert store.as_dict()["seeded"] == [0, 1]
+
+
+def test_seeding_a_record_a_device_made_is_a_change_to_write():
+    """Nothing is drawn, but the file must say the record is seeded, or a
+    store that does not remember leaves it out on the next start."""
+    store = _store()
+    _at(store, *BATTERY, owner="car", **_LOCAL)
+    store.as_dict()
+    assert not store.changed
+    assert store.seed([BATTERY], today=DAY) == 0
+    assert store.changed
+    assert store.as_dict()["seeded"] == [0]
+    assert store.seed([BATTERY], today=DAY) == 0
+    assert not store.changed
+
+
 def test_a_record_is_drawn_from_the_widest_range_any_entry_has():
     """A 400 km entry and a 0 km entry in one house. Whichever comes home
     first, the record suits both, so the house has one centre and the order
