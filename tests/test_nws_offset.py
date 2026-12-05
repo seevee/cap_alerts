@@ -1757,6 +1757,29 @@ def test_a_list_of_fixed_points_that_is_not_one_stops_nothing(points):
     )
 
 
+@pytest.mark.parametrize(
+    "spacing", [160.01, 200.0, 20_000.0, -1.0, float("nan"), float("inf"), True]
+)
+def test_a_spacing_a_record_could_not_keep_is_refused(spacing):
+    """A seeded record keeps the spacing as its hold, and the reader refuses
+    a hold over 160 km at the smallest offset range. With a spacing of 200
+    the home's record was left out on every load and drawn again, so the
+    same cap as on the minimum hold applies."""
+    store = _store()
+    with pytest.raises(ValueError, match="spacing_km"):
+        store.seed([BATTERY], today=DAY, spacing_km=spacing)
+    assert len(store) == 0 and not store.changed
+
+
+def test_the_longest_spacing_makes_a_record_that_survives_a_restart():
+    store = _store()
+    assert store.seed([BATTERY], today=DAY, spacing_km=160.0) == 1
+    stored = json.loads(json.dumps(store.as_dict()))
+    loaded, problem = LockStore.from_dict(stored, rng=random.Random(2))
+    assert problem is None and len(loaded) == 1 and not loaded.changed
+    assert loaded.seed([BATTERY], today=DAY, spacing_km=160.0) == 0
+
+
 def test_a_record_is_drawn_from_the_widest_range_any_entry_has():
     """A 400 km entry and a 0 km entry in one house. Whichever comes home
     first, the record suits both, so the house has one centre and the order

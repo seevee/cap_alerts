@@ -115,6 +115,11 @@ OFFSET_HIGH_PCT: Final = 35.0
 OFFSET_LOW_FLOOR_KM: Final = 24.0
 OFFSET_HIGH_FLOOR_KM: Final = 56.0
 
+# The longest hold a record at the smallest offset limit may keep, 160 km.
+# A minimum hold or a seed spacing longer than this would make a record that
+# is refused when read back, and drawn again on every start.
+_LONGEST_HOLD_KM: Final = OFFSET_HIGH_FLOOR_KM * 100.0 / OFFSET_HIGH_PCT
+
 # The shortest hold any entry is given, whatever its radius and hysteresis:
 # 50 km. Records are drawn a hold apart, so the hold decides how many of them
 # lie around a place, and each one near a home is one more ring for someone
@@ -416,9 +421,11 @@ class LockStore:
         two houses far apart have one each. Anything in ``points`` that is
         not a position is passed over: the list comes from what a user has
         configured, and one bad entry must not stop a poll. A seeded record
-        is in no request until a device is near it.
+        is in no request until a device is near it. Raises ``ValueError``
+        for a spacing that is not a usable number or is longer than 160 km,
+        the longest hold a record may keep.
         """
-        spacing = _checked(spacing_km, 0.0, _MAX_KM, "spacing_km")
+        spacing = _checked(spacing_km, 0.0, _LONGEST_HOLD_KM, "spacing_km")
         day = _day(today)
         placed: list[tuple[float, float]] = []
         try:
@@ -480,16 +487,13 @@ class LockStore:
         """
         lat = _checked(lat, -90.0, 90.0, "lat")
         lon = _checked(lon, -180.0, 180.0, "lon")
-        # No longer than the longest hold a record at the smallest offset
-        # limit may have, or the record made would be refused when read back.
-        longest = OFFSET_HIGH_FLOOR_KM * 100.0 / OFFSET_HIGH_PCT
         # Rounded up to the ten metres a record keeps, so that the hold the
         # record reports is the one it was chosen by: a position at the edge
         # of the hold is then inside the request radius worked out from it.
         hold = _hundredths_up(
             max(
                 hold_km(radius_km, hysteresis_pct),
-                _checked(min_hold_km, 0.0, longest, "min_hold_km"),
+                _checked(min_hold_km, 0.0, _LONGEST_HOLD_KM, "min_hold_km"),
             )
         )
         day = _day(today)
