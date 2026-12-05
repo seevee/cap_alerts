@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1 (2026-12-05)
+
+Released from `release/v0.9.x`, not main; all four fixes are on main too.
+
+### Fixed
+- Keep a listed alert live past expires until its follow-up (#474) (closes #470)
+- Give an upgraded or cancelled product no grace past expires (#478)
+- Read a reply record by record, page by page, to a size (#481)
+- Keep an expires too late for the grace from failing the poll (#484) (closes #483)
+
 ## 0.9.0 (2026-12-03)
 
 > [!IMPORTANT]
