@@ -13,10 +13,11 @@ and the re-issue key need it and the provider module imports this one.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import timedelta
 from types import MappingProxyType
+from typing import Any
 
 from ..conventions import (
     PipelineStage,
@@ -25,7 +26,7 @@ from ..conventions import (
     episode_id,
     parse_instant,
 )
-from ..model import CAPAlert
+from ..model import CAPAlert, geocodes_from
 
 # --- icons ------------------------------------------------------------------
 
@@ -272,7 +273,216 @@ def collapse_nws_reissues(alerts: list[CAPAlert], ctx: StageContext) -> list[CAP
     return passthrough + collapsed
 
 
+# ---------------------------------------------------------------------------
+# NWS segment merge
+# ---------------------------------------------------------------------------
+#
+# NWS writes one product in segments, each with its own zones, its own text and
+# often its own end time, and the API serves each segment as its own feature.
+# Every segment carries the same VTEC event tuple, so ``_compute_alert_id``
+# gives them all one id. The alert store keys by id, so without this stage the
+# last segment in the list replaced the others (issue #463).
+#
+# Measured on the national feed 2026-12-03: 38 of 383 VTEC ids were shared by
+# 116 features, so 78 of 461 features were dropped. All 38 were segments of one
+# product (same ``sent``), no two shared a zone, severity never differed, the
+# description differed in all 38 and ``ends`` in 20, by 8 hours at the median.
+#
+# A per-segment id is not an answer: the zone sets move between the products of
+# one event. Over 24 h of the national feed (2026-12-01), the grouping changed
+# at least once in 26 of 39 multi-segment events with two or more products, and
+# 47 of 238 new segments did not have the zone set of any segment before them.
+
+
+def _unique(values: Iterable[str]) -> list[str]:
+    """``values`` without blanks or repeats, first occurrence first."""
+    return list(dict.fromkeys(v for v in values if v))
+
+
+def _segment_order(alert: CAPAlert) -> tuple[tuple[str, ...], str]:
+    """A segment's place in the merged alert: by its zones, so the
+    ``segments`` list reads the same on every poll whatever order the feed
+    used."""
+    return (tuple(sorted(alert.geocodes.get("UGC", ()))), alert.identifier)
+
+
+def _last_to_end(alert: CAPAlert) -> tuple[int, float, float, str]:
+    """Ordering for ``max``: the segment in effect longest. No ``ends`` is
+    VTEC's "until further notice", which outlasts any stated end."""
+    ends = parse_instant(alert.ends or "")
+    sent = parse_instant(alert.sent)
+    return (
+        ends is None,
+        ends.timestamp() if ends else 0.0,
+        sent.timestamp() if sent else 0.0,
+        alert.identifier,
+    )
+
+
+def _extreme_instant(values: Iterable[str], *, latest: bool) -> str:
+    """The earliest or latest of ``values`` as published, ``""`` when none
+    parses."""
+    parsed = [(at, raw) for raw in values if (at := parse_instant(raw)) is not None]
+    if not parsed:
+        return ""
+    return (max if latest else min)(parsed)[1]
+
+
+def _merged_geometry(segments: list[CAPAlert]) -> dict[str, Any] | None:
+    """Every segment's polygons as one shape; one segment's own shape when the
+    rest have none or one is not polygonal."""
+    shapes = [s.geometry for s in segments if s.geometry]
+    if len(shapes) < 2:
+        return shapes[0] if shapes else None
+    polygons: list[Any] = []
+    for shape in shapes:
+        if shape.get("type") == "Polygon":
+            polygons.append(shape.get("coordinates"))
+        elif shape.get("type") == "MultiPolygon":
+            polygons.extend(shape.get("coordinates") or [])
+        else:
+            return shapes[0]
+    return {"type": "MultiPolygon", "coordinates": polygons}
+
+
+_SEGMENT_TEXT_FIELDS: tuple[str, ...] = (
+    "identifier",
+    "area_desc",
+    "onset",
+    "expires",
+    "ends",
+    "headline",
+    "description",
+    "instruction",
+)
+
+
+def _segment_record(
+    segment: CAPAlert, distances_km: Mapping[str, float | None] | None
+) -> dict[str, Any]:
+    """One ``segments`` entry: what this segment's own message said, and how
+    far it lies from the position where the provider measured that."""
+    record: dict[str, Any] = {
+        name: value
+        for name in _SEGMENT_TEXT_FIELDS
+        if (value := getattr(segment, name))
+    }
+    if segment.geocodes:
+        record["geocodes"] = {
+            scheme: list(codes) for scheme, codes in segment.geocodes.items()
+        }
+    if distances_km is not None:
+        distance = distances_km.get(segment.identifier)
+        if distance is not None:  # 0.0 is a distance: the segment applies here
+            record["distance_km"] = distance
+    return record
+
+
+def _nearness(
+    segment: CAPAlert, distances_km: Mapping[str, float | None] | None
+) -> tuple[bool, float]:
+    """Ordering for ``min``: the segment nearest the position, one that could
+    not be measured after every one that could.
+
+    With no placement every segment is at 0: the service matched the entry's
+    zones or point itself, so each segment it returned applies there.
+    """
+    if distances_km is None:
+        return (False, 0.0)
+    distance = distances_km.get(segment.identifier)
+    return (True, 0.0) if distance is None else (False, distance)
+
+
+def _content_segment(
+    segments: list[CAPAlert], distances_km: Mapping[str, float | None] | None
+) -> CAPAlert:
+    """The segment whose content the merged alert carries: the nearest, and
+    among equally near ones the last to end."""
+    nearest = min(_nearness(s, distances_km) for s in segments)
+    return max(
+        (s for s in segments if _nearness(s, distances_km) == nearest),
+        key=_last_to_end,
+    )
+
+
+def _merge_segments(
+    segments: list[CAPAlert], distances_km: Mapping[str, float | None] | None
+) -> CAPAlert:
+    """One alert for the segments of one VTEC event.
+
+    One segment supplies the content whole: headline, description,
+    instruction, ``ends`` and VTEC. It is the segment written for where the
+    entry is, so the nearest one, and the last to end among those equally
+    near. Segments differ in substance (5 to 10 inches of snow in one, 2 to 4
+    in the next, end times 8 hours apart at the median), so another zone's
+    text is the wrong text however long it runs. Where the service did the
+    matching every segment applies and the last to end is the whole rule.
+
+    No text is joined, for the reason ``collapse_nws_reissues`` gives, and
+    because a description no forecaster wrote is not ours to publish. What
+    every other segment said goes to ``segments``, one entry per message.
+
+    Two things do span the segments, as they do in the MeteoAlarm day merge.
+    The area is the union: zones, geocodes, shapes. And the window is widened,
+    earliest ``onset`` and ``effective``, latest ``expires``, so the alert is
+    live while any covered zone is.
+    """
+    ordered = sorted(segments, key=_segment_order)
+    base = _content_segment(ordered, distances_km)
+    geocodes: dict[str, list[str]] = {}
+    for segment in ordered:
+        for scheme, codes in segment.geocodes.items():
+            geocodes.setdefault(scheme, []).extend(codes)
+    return replace(
+        base,
+        onset=_extreme_instant((s.onset for s in ordered), latest=False) or base.onset,
+        effective=_extreme_instant((s.effective for s in ordered), latest=False)
+        or base.effective,
+        expires=_extreme_instant((s.expires for s in ordered), latest=True)
+        or base.expires,
+        area_desc="; ".join(
+            _unique(part.strip() for s in ordered for part in s.area_desc.split(";"))
+        ),
+        geocodes=geocodes_from(geocodes),
+        geometry=_merged_geometry(ordered),
+        is_marine=any(s.is_marine for s in ordered),
+        references=tuple(_unique(r for s in ordered for r in s.references)),
+        segments=tuple(_segment_record(s, distances_km) for s in ordered),
+    )
+
+
+def merge_nws_segments(alerts: list[CAPAlert], ctx: StageContext) -> list[CAPAlert]:
+    """Fold the segments of one VTEC event into one alert (issue #463).
+
+    Only VTEC alerts are touched, and only where two or more share an id; the
+    merged alert sits where the event's first segment sat. A non-VTEC product
+    keeps its per-message id here and is ``collapse_nws_reissues``'s to handle.
+    ``ctx.distances_km``, where the provider placed the alerts itself, decides
+    which segment's content the merged alert carries.
+    """
+    groups: dict[str, list[CAPAlert]] = {}
+    for alert in alerts:
+        if _nws_parameter(alert, "VTEC"):
+            groups.setdefault(alert.id, []).append(alert)
+
+    out: list[CAPAlert] = []
+    for alert in alerts:
+        if not _nws_parameter(alert, "VTEC"):
+            out.append(alert)
+            continue
+        segments = groups.pop(alert.id, None)
+        if segments is None:  # a later segment of an event already emitted
+            continue
+        out.append(
+            segments[0]
+            if len(segments) == 1
+            else _merge_segments(segments, ctx.distances_km)
+        )
+    return out
+
+
 NWS_REISSUE_STAGES: tuple[PipelineStage, ...] = (
+    PipelineStage("merge", merge_nws_segments),
     PipelineStage("merge", collapse_nws_reissues),
 )
 
