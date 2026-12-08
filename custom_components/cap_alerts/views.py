@@ -52,15 +52,22 @@ class CapAlertsGeometryView(HomeAssistantView):
 
 
 # What a collection feature says about its alert: facts under the names the
-# alert entity's attributes use, each left out when empty. No styling: a map
-# decides its own colors from ``severity_normalized``.
+# alert entity's attributes use, each left out when empty. No styling: the
+# map picks its colors, and not every map picks them from severity. A source
+# has its own scheme and its inputs are in ``parameters`` under the source's
+# own names (ECCC's ``Colour``, an NWS ``VTEC``, a GDACS ``alertlevel``, a
+# MeteoAlarm ``awareness_level``), so ``provider`` says which scheme applies
+# and ``parameters`` goes out whole. It is small: 1.2 KB at most over the 138
+# alerts on the dev box on 2026-12-08, where ECCC's was the largest.
 _COLLECTION_PROPERTIES: tuple[str, ...] = (
+    "provider",
     "event",
     "headline",
     "severity",
     "severity_normalized",
     "onset",
     "expires",
+    "parameters",
 )
 
 

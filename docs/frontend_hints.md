@@ -259,7 +259,13 @@ value in the address of the entry's page under Settings, Devices & services.
 | --- | --- |
 | `id` | The alert id. Stable while the alert lives, also when its shape changes. |
 | `geometry` | The alert's GeoJSON shape, as the per-ref endpoint returns it. |
-| `properties` | `event`, `headline`, `severity`, `severity_normalized`, `onset`, `expires`, `entity_id`, each omitted when empty. No style properties. |
+| `properties` | `provider`, `event`, `headline`, `severity`, `severity_normalized`, `onset`, `expires`, `parameters`, `entity_id`, each omitted when empty. No style properties. |
+
+Coloring is the map's. `severity_normalized` is the one scale every provider
+shares. A source's own scheme reads `parameters`, which is the entity's
+`parameters` attribute whole: ECCC's `layer:EC-MSC-SMC:1.1:Colour`, an NWS
+`VTEC`, a GDACS `alertlevel`, a MeteoAlarm `awareness_level`. `provider` says
+which of them to expect.
 
 The response carries an `ETag`. Send it back as `If-None-Match` and an
 unchanged entry answers 304 with no body. 404 for an entry that is unknown,

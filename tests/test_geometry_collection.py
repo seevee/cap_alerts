@@ -120,10 +120,14 @@ async def test_properties_are_the_entitys_own_names_and_empty_ones_are_left_out(
         severity="Severe",
         severity_normalized="severe",
         onset="2026-12-08T01:00:00+00:00",
+        provider="nws",
+        parameters={"VTEC": ["/O.NEW.KSGF.FL.W.0074.000000T0000Z-261208T1800Z/"]},
     )
     box.entity_ids["a"] = "sensor.cap_alerts_nws_cap_alert_flood_warning_abc"
     (feature,) = _features(await box.get())
     assert feature["properties"] == {
+        "provider": "nws",
+        "parameters": {"VTEC": ["/O.NEW.KSGF.FL.W.0074.000000T0000Z-261208T1800Z/"]},
         "event": "Flood Warning",
         "headline": "Flood Warning until 6 PM",
         "severity": "Severe",
@@ -286,3 +290,31 @@ async def test_through_home_assistant_with_auth_and_without(
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert (await client.get(url)).status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_sources_own_scheme_inputs_reach_the_map_and_a_change_is_seen(
+    box: _Box,
+):
+    # A map may color by the issuer's scheme, not by severity: ECCC's colour
+    # lives in ``parameters`` under ECCC's own name.
+    ref = await box.add(
+        "a",
+        SQUARE,
+        provider="eccc",
+        parameters={"layer:EC-MSC-SMC:1.1:Colour": "jaune"},
+    )
+    first = await box.get()
+    (feature,) = _features(first)
+    assert feature["properties"] == {
+        "provider": "eccc",
+        "parameters": {"layer:EC-MSC-SMC:1.1:Colour": "jaune"},
+    }
+    box.data["a"] = _alert(
+        "a", ref, provider="eccc", parameters={"layer:EC-MSC-SMC:1.1:Colour": "orange"}
+    )
+    again = await box.get(etag=first.headers["ETag"])
+    assert again.status == 200
+    assert _features(again)[0]["properties"]["parameters"] == {
+        "layer:EC-MSC-SMC:1.1:Colour": "orange"
+    }

@@ -1888,8 +1888,13 @@ alerts: one request to a URL that stays the same while alerts come and go,
 where the per-ref endpoints need each entity's `geometry_ref` read first. Each
 feature's `id` is the alert id, which stays put when the shape under it
 changes; the ref does not. Its `properties` are facts under the entity's own
-attribute names (`event`, `headline`, `severity`, `severity_normalized`,
-`onset`, `expires`, `entity_id`), each left out when empty, and no styling. An
+attribute names (`provider`, `event`, `headline`, `severity`,
+`severity_normalized`, `onset`, `expires`, `parameters`, `entity_id`), each left
+out when empty, and no styling. The map picks its colors, and not every map
+picks them from severity: a source has its own scheme, whose inputs are in
+`parameters` under the source's own names (ECCC's `Colour`, an NWS `VTEC`, a
+GDACS `alertlevel`, a MeteoAlarm `awareness_level`), so `provider` says which
+scheme applies and `parameters` goes out whole. An
 alert with no shape, or whose shape the store evicted, has no feature. The
 body is the sum of the entry's shapes, so the store's per-entry budget bounds
 it. It is serialized off the event loop, once for each distinct set of alerts,
