@@ -244,6 +244,27 @@ curl -H "Authorization: Bearer $HA_TOKEN" \
 
 Returns the same `FeatureCollection`; 404 for unknown refs.
 
+### REST, every shape of one entry
+
+```sh
+curl -H "Authorization: Bearer $HA_TOKEN" \
+     "http://homeassistant.local:8123/api/cap_alerts/geometry/entry/01JABCDEF"
+```
+
+One `FeatureCollection` with a feature for each live alert of that config
+entry that has a shape, points included. The entry id is the `config_entry`
+value in the address of the entry's page under Settings, Devices & services.
+
+| Member | Value |
+| --- | --- |
+| `id` | The alert id. Stable while the alert lives, also when its shape changes. |
+| `geometry` | The alert's GeoJSON shape, as the per-ref endpoint returns it. |
+| `properties` | `event`, `headline`, `severity`, `severity_normalized`, `onset`, `expires`, `entity_id`, each omitted when empty. No style properties. |
+
+The response carries an `ETag`. Send it back as `If-None-Match` and an
+unchanged entry answers 304 with no body. 404 for an entry that is unknown,
+not ours, or not loaded. The URL never redirects.
+
 Refs are shaped `{entry_id}:{provider}:{alert_id}:{shape_hash}` — namespaced
 by config entry because the geometry store is a process-wide singleton, so two
 entries on the same provider would otherwise mint colliding refs. Treat the

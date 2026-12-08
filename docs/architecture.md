@@ -1875,11 +1875,29 @@ Consumers fetch polygons out-of-band:
 
 - REST: `GET /api/cap_alerts/geometry/{geometry_ref}` → `FeatureCollection`
 - Websocket: `{type: "cap_alerts/geometry", geometry_ref}` → `FeatureCollection`
+- REST, per entry: `GET /api/cap_alerts/geometry/entry/{entry_id}` → one
+  `FeatureCollection` holding every live alert shape of that entry
 
 Both require HA auth. The coordinator purges refs for expired/cancelled alerts
 in the same cycle that drops the entity — the store reflects live state. The old
 `CONF_INCLUDE_GEOMETRY` option is gone; its recorder-ceiling footgun no longer
 exists because geometry never touches attributes.
+
+The per-entry collection (issue #489) is for a map that draws a location's
+alerts: one request to a URL that stays the same while alerts come and go,
+where the per-ref endpoints need each entity's `geometry_ref` read first. Each
+feature's `id` is the alert id, which stays put when the shape under it
+changes; the ref does not. Its `properties` are facts under the entity's own
+attribute names (`event`, `headline`, `severity`, `severity_normalized`,
+`onset`, `expires`, `entity_id`), each left out when empty, and no styling. An
+alert with no shape, or whose shape the store evicted, has no feature. The
+body is the sum of the entry's shapes, so the store's per-entry budget bounds
+it. It is serialized off the event loop, once for each distinct set of alerts,
+shapes and properties, and kept until the set changes or the entry unloads:
+the coordinator replaces its data on every poll, so the set is compared by
+content. The `ETag` names that set, and a request carrying it gets a 304 with
+no body. The response is `private, no-cache` and never a redirect, since a
+browser fetching it with the instance's token should not be sent elsewhere.
 
 ### Attribute payload budget (`payload.py`)
 
