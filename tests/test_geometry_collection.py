@@ -127,7 +127,7 @@ async def test_properties_are_the_entitys_own_names_and_empty_ones_are_left_out(
     (feature,) = _features(await box.get())
     assert feature["properties"] == {
         "provider": "nws",
-        "parameters": {"VTEC": ["/O.NEW.KSGF.FL.W.0074.000000T0000Z-261208T1800Z/"]},
+        "VTEC": "/O.NEW.KSGF.FL.W.0074.000000T0000Z-261208T1800Z/",
         "event": "Flood Warning",
         "headline": "Flood Warning until 6 PM",
         "severity": "Severe",
@@ -292,29 +292,57 @@ async def test_through_home_assistant_with_auth_and_without(
     assert (await client.get(url)).status == 404
 
 
+COLOUR = "layer:EC-MSC-SMC:1.1:Colour"
+
+
 @pytest.mark.asyncio
-async def test_a_sources_own_scheme_inputs_reach_the_map_and_a_change_is_seen(
+async def test_a_sources_own_scheme_input_is_a_flat_string_a_map_can_match(
     box: _Box,
 ):
-    # A map may color by the issuer's scheme, not by severity: ECCC's colour
-    # lives in ``parameters`` under ECCC's own name.
-    ref = await box.add(
-        "a",
-        SQUARE,
-        provider="eccc",
-        parameters={"layer:EC-MSC-SMC:1.1:Colour": "jaune"},
-    )
+    # A map may color by the issuer's scheme, not by severity. It matches one
+    # top-level string property, so ECCC's colour goes out under ECCC's own
+    # name, not inside a nested object.
+    ref = await box.add("a", SQUARE, provider="eccc", parameters={COLOUR: "jaune"})
     first = await box.get()
     (feature,) = _features(first)
-    assert feature["properties"] == {
-        "provider": "eccc",
-        "parameters": {"layer:EC-MSC-SMC:1.1:Colour": "jaune"},
-    }
-    box.data["a"] = _alert(
-        "a", ref, provider="eccc", parameters={"layer:EC-MSC-SMC:1.1:Colour": "orange"}
-    )
+    assert feature["properties"] == {"provider": "eccc", COLOUR: "jaune"}
+    box.data["a"] = _alert("a", ref, provider="eccc", parameters={COLOUR: "orange"})
     again = await box.get(etag=first.headers["ETag"])
     assert again.status == 200
-    assert _features(again)[0]["properties"]["parameters"] == {
-        "layer:EC-MSC-SMC:1.1:Colour": "orange"
+    assert _features(again)[0]["properties"][COLOUR] == "orange"
+
+
+@pytest.mark.parametrize(
+    "parameters, expected",
+    [
+        (None, {}),
+        ({}, {}),
+        ({"alertlevel": "Orange"}, {"alertlevel": "Orange"}),
+        # NWS publishes every parameter as a one-element list.
+        ({"AWIPSidentifier": ["FLWSGF"]}, {"AWIPSidentifier": "FLWSGF"}),
+        ({"warnstufeid": 2, "IsFire": True}, {"warnstufeid": 2, "IsFire": True}),
+        # No single value to match: several values, a structure, nothing.
+        ({"SAME": ["029217", "029011"]}, {}),
+        ({"nested": {"a": "b"}, "wrapped": [{"a": "b"}]}, {}),
+        ({"blank": "", "empty": [], "wrapped_blank": [""], "none": None}, {}),
+    ],
+)
+def test_parameters_go_out_one_value_each(parameters: Any, expected: Any):
+    assert views_mod._flat_parameters(parameters) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_parameter_never_takes_one_of_our_own_names(box: _Box):
+    await box.add(
+        "a",
+        SQUARE,
+        event="Bush Fire",
+        parameters={"event": "theirs", "entity_id": "theirs", "Status": "Going"},
+    )
+    box.entity_ids["a"] = "sensor.ours"
+    (feature,) = _features(await box.get())
+    assert feature["properties"] == {
+        "event": "Bush Fire",
+        "entity_id": "sensor.ours",
+        "Status": "Going",
     }

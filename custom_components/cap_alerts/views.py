@@ -53,12 +53,7 @@ class CapAlertsGeometryView(HomeAssistantView):
 
 # What a collection feature says about its alert: facts under the names the
 # alert entity's attributes use, each left out when empty. No styling: the
-# map picks its colors, and not every map picks them from severity. A source
-# has its own scheme and its inputs are in ``parameters`` under the source's
-# own names (ECCC's ``Colour``, an NWS ``VTEC``, a GDACS ``alertlevel``, a
-# MeteoAlarm ``awareness_level``), so ``provider`` says which scheme applies
-# and ``parameters`` goes out whole. It is small: 1.2 KB at most over the 138
-# alerts on the dev box on 2026-12-08, where ECCC's was the largest.
+# map picks its colors.
 _COLLECTION_PROPERTIES: tuple[str, ...] = (
     "provider",
     "event",
@@ -67,8 +62,31 @@ _COLLECTION_PROPERTIES: tuple[str, ...] = (
     "severity_normalized",
     "onset",
     "expires",
-    "parameters",
 )
+
+
+def _flat_parameters(parameters: dict[str, Any] | None) -> dict[str, Any]:
+    """A source's own parameters as properties of their own, one value each.
+
+    Not every map colors from severity. A source has its own scheme, and its
+    inputs are in ``parameters`` under the source's own names: ECCC's
+    ``layer:EC-MSC-SMC:1.1:Colour``, a GDACS ``alertlevel``, an Australian
+    ``AlertLevel``, a MeteoAlarm ``awareness_level``. A map overlay picks a
+    color by matching one top-level string property against the values its
+    user listed (weather-radar-card's ``color_property`` and ``color_map``),
+    so a nested object is out of its reach and prints as ``[object Object]``
+    in a popup. Each parameter with a single value therefore goes out flat.
+    NWS publishes every parameter as a one-element list; those unwrap to the
+    value. A parameter with several values, or a structure, has no single
+    value to match and is left to the entity's ``parameters`` attribute.
+    """
+    flat: dict[str, Any] = {}
+    for name, value in (parameters or {}).items():
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if isinstance(value, (str, int, float, bool)) and value != "":
+            flat[str(name)] = value
+    return flat
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +162,7 @@ class CapAlertsCollectionView(HomeAssistantView):
                 a.geometry_ref,
                 entity_id,
                 *(str(getattr(a, name)) for name in _COLLECTION_PROPERTIES),
+                repr(a.parameters),
             )
             for a, entity_id in rows
         )
@@ -154,7 +173,8 @@ class CapAlertsCollectionView(HomeAssistantView):
                 geometry = await self._store.get(a.geometry_ref)
                 if geometry is None:  # evicted since the check above
                     continue
-                properties = {
+                # Our own names last, so one of them is never a parameter's.
+                properties = _flat_parameters(a.parameters) | {
                     name: value
                     for name in _COLLECTION_PROPERTIES
                     if (value := getattr(a, name))

@@ -1889,12 +1889,17 @@ where the per-ref endpoints need each entity's `geometry_ref` read first. Each
 feature's `id` is the alert id, which stays put when the shape under it
 changes; the ref does not. Its `properties` are facts under the entity's own
 attribute names (`provider`, `event`, `headline`, `severity`,
-`severity_normalized`, `onset`, `expires`, `parameters`, `entity_id`), each left
-out when empty, and no styling. The map picks its colors, and not every map
-picks them from severity: a source has its own scheme, whose inputs are in
-`parameters` under the source's own names (ECCC's `Colour`, an NWS `VTEC`, a
-GDACS `alertlevel`, a MeteoAlarm `awareness_level`), so `provider` says which
-scheme applies and `parameters` goes out whole. An
+`severity_normalized`, `onset`, `expires`, `entity_id`), each left out when
+empty, and no styling. The map picks its colors, and not every map picks them
+from severity: a source has its own scheme, whose inputs are in the entity's
+`parameters` under the source's own names (ECCC's
+`layer:EC-MSC-SMC:1.1:Colour`, a GDACS `alertlevel`, a MeteoAlarm
+`awareness_level`). A map overlay matches one top-level string property
+against the values its user listed, so each parameter with a single value
+goes out as a property of its own, flat, and a one-element list (how NWS
+publishes every parameter) unwraps to its value. A parameter with several
+values or a structure is left to the entity's attribute, and one of our own
+names is never a parameter's. An
 alert with no shape, or whose shape the store evicted, has no feature. The
 body is the sum of the entry's shapes, so the store's per-entry budget bounds
 it. It is serialized off the event loop, once for each distinct set of alerts,

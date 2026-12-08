@@ -97,7 +97,7 @@ custom_components/cap_alerts/
   geometry_store.py # in-memory LRU cache of full GeoJSON polygons, keyed by geometry_ref (RFC §2.4); never persisted
   issues.py         # repairs issues owed by an entry's config (#163): ECCC streaming off / feed source pinned to the retiring NAAD host; issue-registry only, no repairs import
   repairs.py        # HA repairs platform: the confirm flows that apply each issue's recommended option; loaded lazily by the repairs component
-  views.py          # GET /api/cap_alerts/geometry/{ref} → FeatureCollection; GET /api/cap_alerts/geometry/entry/{entry_id} → every live shape of one entry as one FeatureCollection (#489): feature id = alert id, properties carry provider + parameters so a map can apply the source's own color scheme, body built once per distinct set and kept, ETag + 304, never a redirect
+  views.py          # GET /api/cap_alerts/geometry/{ref} → FeatureCollection; GET /api/cap_alerts/geometry/entry/{entry_id} → every live shape of one entry as one FeatureCollection (#489): feature id = alert id, properties carry the source's single-valued parameters flat, so a map can match the source's own color scheme, body built once per distinct set and kept, ETag + 304, never a redirect
   websocket.py      # cap_alerts/geometry WS command, same payload as the REST view
   providers/
     __init__.py           # AlertProvider protocol (fetch + scope validation + declared conventions), ProviderError, the StreamingProvider / PushIngest / IngestHost protocols, PROVIDER_IDS + get_provider() factory

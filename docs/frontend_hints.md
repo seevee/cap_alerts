@@ -259,13 +259,18 @@ value in the address of the entry's page under Settings, Devices & services.
 | --- | --- |
 | `id` | The alert id. Stable while the alert lives, also when its shape changes. |
 | `geometry` | The alert's GeoJSON shape, as the per-ref endpoint returns it. |
-| `properties` | `provider`, `event`, `headline`, `severity`, `severity_normalized`, `onset`, `expires`, `parameters`, `entity_id`, each omitted when empty. No style properties. |
+| `properties` | `provider`, `event`, `headline`, `severity`, `severity_normalized`, `onset`, `expires`, `entity_id`, each omitted when empty, plus the source's own parameters, flat. No style properties. |
 
 Coloring is the map's. `severity_normalized` is the one scale every provider
-shares. A source's own scheme reads `parameters`, which is the entity's
-`parameters` attribute whole: ECCC's `layer:EC-MSC-SMC:1.1:Colour`, an NWS
-`VTEC`, a GDACS `alertlevel`, a MeteoAlarm `awareness_level`. `provider` says
-which of them to expect.
+shares, and `event` serves a map colored by hazard. A source's own scheme
+reads the source's own parameter: each entry of the entity's `parameters`
+attribute that has a single value is a property of the feature under the same
+name, so `layer:EC-MSC-SMC:1.1:Colour` for ECCC, `alertlevel` for GDACS,
+`AlertLevel` for the Australian states, `awareness_level` for MeteoAlarm. A
+one-element list, which is how NWS publishes every parameter, is its one
+value. A parameter with several values or a structure is not copied; read the
+entity for those. The value is the source's, in the entry's language: ECCC's
+colour is `jaune` on a French entry.
 
 The response carries an `ETag`. Send it back as `If-None-Match` and an
 unchanged entry answers 304 with no body. 404 for an entry that is unknown,
