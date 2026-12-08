@@ -49,7 +49,7 @@ from .issues import async_delete_issues, async_sync_issues
 from .providers import get_provider
 from .providers.cap_content_cache import CAPContentCache
 from .restore import AlertRestoreStore
-from .views import CapAlertsGeometryView
+from .views import CapAlertsCollectionView, CapAlertsGeometryView
 from .websocket import async_register as async_register_ws
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,6 +105,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CAPAlertsConfigEntry) ->
         domain_data["cap_content_cache"] = CAPContentCache()
     if not domain_data.get("registered"):
         hass.http.register_view(CapAlertsGeometryView(domain_data["geometry_store"]))
+        domain_data["collection_view"] = CapAlertsCollectionView(
+            hass, domain_data["geometry_store"]
+        )
+        hass.http.register_view(domain_data["collection_view"])
         async_register_ws(hass)
         domain_data["registered"] = True
 
@@ -198,6 +202,8 @@ def _async_first_refresh_in_background(
 
 async def async_unload_entry(hass: HomeAssistant, entry: CAPAlertsConfigEntry) -> bool:
     """Unload a config entry."""
+    if view := hass.data.get(DOMAIN, {}).get("collection_view"):
+        view.forget(entry.entry_id)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

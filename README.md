@@ -204,6 +204,7 @@ Polygons are never emitted as attributes. Each alert carries a `geometry_ref`
 handle plus a `bbox`, and the full GeoJSON `FeatureCollection` comes from:
 
 - REST: `GET /api/cap_alerts/geometry/{geometry_ref}` (HA auth required)
+- REST, every live shape of one entry: `GET /api/cap_alerts/geometry/entry/{entry_id}` (HA auth required)
 - Websocket: `{"type": "cap_alerts/geometry", "geometry_ref": "<ref>"}`
 
 ### Entity IDs
