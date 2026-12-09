@@ -9,6 +9,7 @@ plans/
 # environment; a file holding them must never be staged.
 .env
 .env.*
+.envrc
 .aider*
 # Coverage's data file. The config it reads (.coveragerc) is tracked.
 .coverage
