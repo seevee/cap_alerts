@@ -285,6 +285,14 @@ repo's `node_modules` by default, and `HA_TOKEN`; it fails if any trigger row
 renders without its icon. Pick an English entry with three or more live alerts
 (#395).
 
+`scripts/dev_deploy.sh` (rsync over ssh) copies `custom_components/cap_alerts/`
+to a Home Assistant on another machine and restarts it, for trying a change
+against a live instance. It reads `HA_DEV_SSH` and `HA_DEV_CONFIG`, and
+optionally `HA_DEV_RSYNC_PATH` and `HA_DEV_RESTART_CMD`; the header has each.
+The scripts that talk to a running instance take its address from `--url`,
+`--host` or `HA_URL` and default to `http://localhost:8123`. Keep these in
+`.envrc`, which is gitignored: they name one person's machines.
+
 `scripts/feed_vocab_probe.py` (stdlib only) diffs each provider's live feed
 vocabulary against `scripts/feed_vocab_baseline.json`; a scheduled workflow
 runs it daily and files anything new as a `provider-drift` issue. See
