@@ -60,7 +60,7 @@ PAYLOAD_BUDGET = RECORDER_CEILING - PAYLOAD_RESERVE
 _RECORDER_EXCLUDED = frozenset({"attribution", "restored", "supported_features"})
 
 # Attributes the alert entity declares unrecorded, so they neither count toward
-# the bound nor land in history. Both are unbounded and source-controlled.
+# the bound nor land in history. All are unbounded and source-controlled.
 # ``parameters`` is the providers' verbatim ``<parameter>`` catch-all, already
 # excluded from ``store.CHANGED_FIELDS_ALLOWLIST``, so nothing downstream diffs
 # it. ``geocodes`` grows with the area count — 1,138 codes on the #245 advisory —
@@ -68,7 +68,11 @@ _RECORDER_EXCLUDED = frozenset({"attribution", "restored", "supported_features"}
 # reads it off the live state, which the recorder's exclusion never touches.
 # Exporters fed by ``state_changed`` (InfluxDB, MQTT statestream) still see it
 # in full; only the recorder's own history goes without.
-UNRECORDED_ATTRIBUTES = frozenset({"parameters", "geocodes"})
+#
+# ``segments`` repeats the text of every segment of a multi-segment NWS product
+# (issue #463), so it grows with the segment count: 11 on one event in the
+# 2026-12-03 national feed. The alert's own ``description`` is recorded as ever.
+UNRECORDED_ATTRIBUTES = frozenset({"parameters", "geocodes", "segments"})
 
 # Long-form text, in the order it is spent. Both alternates go before either
 # primary — the primary is the language the user asked for. The area list sits

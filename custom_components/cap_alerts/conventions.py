@@ -91,6 +91,13 @@ class StageContext:
     # name the same string the user picked *by construction*, instead of
     # re-deriving the pairing rules a second time in this module.
     regions_for: Callable[[CAPAlert], tuple[RegionEntry, ...]] = _no_regions
+    # How far each alert lies from the entry's position, in kilometres, by CAP
+    # ``identifier``: 0.0 where it applies at the position, ``None`` where the
+    # provider kept it without being able to measure it. ``None`` for the whole
+    # mapping means the provider placed nothing, which is every mode where the
+    # service did the matching and so everything returned applies. A merge
+    # reads it to choose between messages that share an id (issue #463).
+    distances_km: Mapping[str, float | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
