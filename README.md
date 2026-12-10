@@ -327,7 +327,10 @@ An alert that merely disappears from the feed is not removed. Feeds have been
 measured dropping live alerts, so the alert is retained until its published
 expiry. An alert with no expiry, and no other way for its source to end it,
 ends on absence instead. That covers every GDACS and Australian alert, BBK
-MoWaS messages, and a few WMO authorities.
+MoWaS messages, and a few WMO authorities. MeteoAlarm is the other exception:
+its feeds drop a cancelled warning without listing the Cancel, and a week of
+measurement showed they drop nothing else early, so a MeteoAlarm warning ends
+when it leaves the feed. Finland's warnings are retained as before.
 
 Full payload schema and semantics: [`docs/events.md`](docs/events.md).
 

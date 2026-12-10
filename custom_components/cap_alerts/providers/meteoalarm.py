@@ -587,7 +587,8 @@ def _warning_to_alert(
         response_type=_first(primary.get("responseType")),
         sent=sent,
         # Without the chain the store can't tell an Update replaced the message
-        # it names, and retains that one as stale until its own expiry.
+        # it names, and under MeteoAlarm's ABSENCE_ENDS it would end that one
+        # as a cancel while the Update arrived as a new warning.
         references=reference_identifiers(alert.get("references")),
         effective="",
         onset=onset,

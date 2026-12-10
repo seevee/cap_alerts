@@ -292,11 +292,13 @@ class SourceConventions:
     # waits for its ``expires`` or an explicit terminal signal. ``ABSENCE_ENDS``
     # says the feed publishes only live records and withdrawing one is how this
     # source announces the end, so absence terminates immediately — with or
-    # without an ``expires`` on the record. The policy is the *only* thing that
-    # makes absence authoritative: an alert that merely omits ``expires`` under
-    # ``ABSENCE_RETAIN`` is retained indefinitely (visibly stale) until an
-    # explicit terminal signal, because a missing field on one message is not a
-    # statement about what withdrawal means for the source.
+    # without an ``expires`` on the record. A missing ``expires`` on one message
+    # is not a statement about what withdrawal means for the source, so under
+    # ``ABSENCE_RETAIN`` such an alert is retained (visibly stale) as long as
+    # the source has another way to end it: a terminal vocabulary
+    # (``lifecycle_removal_reasons``) or ``discovers_terminations``. With
+    # neither, nothing could ever end it, and absence ends it after all
+    # (``store._retain_on_absence``).
     #
     # Retaining is the safe default because a feed gap is indistinguishable
     # from a cancellation at the moment of observation, and the two errors are
@@ -306,13 +308,13 @@ class SourceConventions:
     # feed recovers, fragmenting its history (RFC §1.2, §1.4 item 8). Declare
     # ``ABSENCE_ENDS`` only on positive evidence of the source's contract —
     # a feed documented (or observed) to withdraw records as its end-of-life
-    # announcement. No shipped source meets that bar today: NWS, ECCC, and
-    # MeteoAlarm publish expiries and terminal signals, and WMO's RSS sources
-    # are exactly the lossy feeds retention exists to protect, so declaring it
-    # there on speculation would forfeit the protection. The cost of that
-    # caution is that a WMO alert with no ``expires`` in its CAP body can stay
-    # stale until its source re-publishes or a human removes the entry — an
-    # accepted trade against silently clearing a live hazard.
+    # announcement. MeteoAlarm is the one shipped source that meets that bar
+    # (#468): its country feeds withdraw a cancelled warning without ever
+    # listing the Cancel, measured against the WIS2 stream on all 38 feeds
+    # (the evidence is at the row). NWS and ECCC publish terminal signals of
+    # their own, and WMO's RSS sources are exactly the lossy feeds retention
+    # exists to protect, so declaring it there on speculation would forfeit
+    # the protection.
     absence_policy: str = ABSENCE_RETAIN
     # False for a source that never publishes CAP ``<geocode>`` at all, which
     # is what the options flow asks before offering the area-code narrowing
