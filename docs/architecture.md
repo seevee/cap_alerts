@@ -1279,8 +1279,8 @@ differences:
 **Severity** is the Australian Warning System tier, read by the `au`
 convention row (`au_alert_level_severity`): Emergency Warning → `extreme`,
 Watch and Act → `severe`, Advice → `moderate`, and the agencies' own tiers
-below the ladder (QLD `Information`, NSW `Not Applicable` and `Planned Burn`)
-→ `minor`. CAP `<severity>` is uniform or near-uniform on every feed (QLD:
+below the ladder (QLD `Information` and `Notification`, the latter on smoke
+notices, NSW `Not Applicable` and `Planned Burn`) → `minor`. CAP `<severity>` is uniform or near-uniform on every feed (QLD:
 68 `Minor` and 5 `Moderate` across two tiers; NSW's planned burns say
 `Unknown`), so it is the fallback, not the source. WA's tier comes from the
 headline prefix ("Bushfire Advice MONITOR CONDITIONS - …"). No Watch and Act
