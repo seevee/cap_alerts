@@ -77,7 +77,13 @@ from ..const import (
     METEOALARM_FULL_REFRESH,
     METEOALARM_HEAD_TIMEOUT,
 )
-from ..conventions import RegionEntry, SourceConventions, StageContext, row_for
+from ..conventions import (
+    EpisodeClaims,
+    RegionEntry,
+    SourceConventions,
+    StageContext,
+    row_for,
+)
 from ..model import CAPAlert, geocodes_from
 from . import ProviderError, wants_test_messages
 from .cap import (
@@ -856,6 +862,12 @@ async def _fetch_regions_from_warnings(
 class MeteoAlarmProvider:
     """Per-country MeteoAlarm JSON warnings provider."""
 
+    def __init__(self) -> None:
+        # One instance serves one entry for as long as it is loaded, so this
+        # is the memory an episode merge keeps a run's id in from one poll to
+        # the next (#496).
+        self._episode_claims = EpisodeClaims()
+
     @property
     def name(self) -> str:
         return "meteoalarm"
@@ -975,6 +987,7 @@ class MeteoAlarmProvider:
             now=now or datetime.now(timezone.utc),
             wanted_regions=wanted,
             regions_for=lambda alert: region_entries.get(id(alert), ()),
+            claims=self._episode_claims,
         )
         alerts = _run_slot(alerts, "explode", ctx)
 
@@ -993,6 +1006,10 @@ class MeteoAlarmProvider:
             )
         elif regions:
             alerts = self._filter_by_regions(alerts, regions)
+
+        # Every poll that gets this far, with or without an episode to merge:
+        # a claim is forgotten by the polls that pass, not by the merges.
+        self._episode_claims.begin(ctx.now)
 
         # Last, so the merged ids are what reaches the alert store.
         return _run_slot(alerts, "merge", ctx)

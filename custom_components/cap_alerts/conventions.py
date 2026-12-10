@@ -75,6 +75,65 @@ def _no_regions(alert: CAPAlert) -> tuple[RegionEntry, ...]:
     return ()
 
 
+# ``(sender, phenomenon, region scope)``: an episode key less its window, the
+# first three components ``episode_id`` hashes.
+EpisodeKey = tuple[str, str, str]
+
+
+@dataclass(slots=True)
+class EpisodeClaim:
+    """One id a merge stage handed out, and the window of the run holding it."""
+
+    id: str
+    onset: datetime
+    reach: datetime
+
+
+class EpisodeClaims:
+    """Which id each run of an episode was first listed under.
+
+    A merge stage sees one poll, and an id derived from what one poll lists
+    moves when the run's first message finishes and leaves the list (#496). So
+    the stage records the id it gave each run with the run's window, and the
+    next poll's run that carries that window on keeps the id.
+
+    Owned by whoever runs the stage across polls, a provider instance today,
+    and held in memory only: a new instance starts with nothing remembered and
+    the stage mints as it would on a first poll. The owner calls ``begin``
+    once per poll, whether or not the poll lists anything for a stage to merge.
+    """
+
+    def __init__(self) -> None:
+        self._by_key: dict[EpisodeKey, list[EpisodeClaim]] = {}
+        self._begun_at: datetime | None = None
+
+    def begin(self, now: datetime) -> None:
+        """Open one poll, forgetting the claims that are done.
+
+        A claim goes once its window had already closed at the poll before
+        this one, so it outlives its run by one poll. In that poll the alert
+        store sees the finished run's id absent and ends it, and no new run
+        can be given the id while the store still holds the old warning.
+        """
+        previous, self._begun_at = self._begun_at, now
+        if previous is None:
+            return
+        for key in list(self._by_key):
+            kept = [c for c in self._by_key[key] if c.reach > previous]
+            if kept:
+                self._by_key[key] = kept
+            else:
+                del self._by_key[key]
+
+    def held(self, key: EpisodeKey) -> list[EpisodeClaim]:
+        """The claims remembered for one episode key, earliest window first."""
+        return sorted(self._by_key.get(key, ()), key=lambda c: (c.onset, c.reach))
+
+    def add(self, key: EpisodeKey, claim: EpisodeClaim) -> None:
+        """Remember a newly minted id."""
+        self._by_key.setdefault(key, []).append(claim)
+
+
 @dataclass(frozen=True, slots=True)
 class StageContext:
     """Everything a stage may read beyond the alerts themselves."""
@@ -91,6 +150,9 @@ class StageContext:
     # name the same string the user picked *by construction*, instead of
     # re-deriving the pairing rules a second time in this module.
     regions_for: Callable[[CAPAlert], tuple[RegionEntry, ...]] = _no_regions
+    # The ids a merge stage handed out on earlier polls, when the caller keeps
+    # them. None means every merge mints as on a first poll.
+    claims: EpisodeClaims | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +263,8 @@ def episode_id(
     distinct phenomena and regions stay distinct entities. Shipped ids are
     minted by the merge stage with an *empty* ``window_key`` so they survive
     the message split; the window component survives only as the collision
-    tie-breaker for a second live run of one episode key. Severity/color is
+    tie-breaker for a second live run of one episode key. A run then keeps
+    the id it was minted under through ``EpisodeClaims``. Severity/color is
     intentionally excluded so an orange→red escalation updates the existing
     entity rather than spawning a new one. Falls back to hashing ``fallback``
     when every key component is empty (degenerate warning).

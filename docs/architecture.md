@@ -715,13 +715,22 @@ differs, and that predicate is the declared field of a
   alert store — which keys by id — would silently drop one. This makes the
   provider clock-dependent, so `async_fetch` takes an injectable `now`.
 - **The second and later runs re-add their first message's window** to the key,
-  so two live runs of one phenomenon and region can never collide — churning only
-  the pending entity, never the one in effect. The window is keyed at the
-  dialect's own granularity (`EpisodeDialect.window_key`), which must be exactly
-  as fine as its run rule can cut: the forecast day for MeteoFrance, whose
-  re-issues move the onset time within a stable day; the verbatim
-  `onset`/`expires` pair for FMI, whose runs can split sub-day and would
-  otherwise collide two disjoint same-day advisories onto one id.
+  so two live runs of one phenomenon and region can never collide. The window is
+  keyed at the dialect's own granularity (`EpisodeDialect.window_key`), which
+  must be exactly as fine as its run rule can cut: the forecast day for
+  MeteoFrance, whose re-issues move the onset time within a stable day; the
+  verbatim `onset`/`expires` pair for FMI, whose runs can split sub-day and
+  would otherwise collide two disjoint same-day advisories onto one id.
+- **A run keeps the id it was first listed under** (#496). An id derived from
+  one poll cannot do that: when the first run finishes and leaves, the second
+  is the first one listed and would take the window-free id, an hour or a day
+  before its own start, while the id the store tracked it under went absent.
+  So the provider remembers each id it handed out with the run's window
+  (`conventions.EpisodeClaims`), and a run whose window overlaps or touches a
+  remembered one keeps that id. A claim is forgotten one poll after its window
+  closes, which is the poll the store needs to end the finished run before a
+  new run can be given its id. The memory is the provider instance's: a restart
+  or a reload of the entry starts empty and mints as on a first poll.
 - **Country-wide mode keeps the full-set key** and therefore still splits an
   episode when the footprint moves. Known limitation for both senders, accepted
   because exploding per region there would turn France into roughly 150 entities.
@@ -1815,11 +1824,13 @@ evidence is a 168 h probe on all 38 feeds at the provider's own cadence,
 against the WIS2 stream: 1,787 cancelled warnings all left the feed after their
 Cancel (median 567 s later), and 3,519 uncancelled ones all left after their
 `expires`. None left early and none came back. The FMI row keeps the retain
-policy, because its episode merge hands a finished run's id to the next run of
-the same warning, and the next run's own id would end as a cancel before it
-starts (#496). MeteoFrance shares the merge but keeps `ABSENCE_ENDS`: it has a
-second run only when an episode skips a forecast day, which no sample has
-shown, so the same false cancel stays possible there but unobserved.
+policy. Its episode merge keeps a run's id only while the provider remembers
+it, and after a restart or an entry reload a run that had a finished run ahead
+of it is minted under that run's id; the id the store restored for it would
+then end as a cancel before the warning starts (#496). MeteoFrance shares the
+merge but keeps `ABSENCE_ENDS`: it has a second run only when an episode skips
+a forecast day, which no sample has shown, so the same false cancel stays
+possible there but unobserved.
 
 A MeteoFrance warning lifted early via a green marker still never reaches the
 store as a signal: the `keep` hook drops the marker (see

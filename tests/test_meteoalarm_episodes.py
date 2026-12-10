@@ -176,6 +176,24 @@ async def test_episode_gap_day_stays_separate():
     assert alerts[0].id != alerts[1].id
 
 
+async def test_run_after_a_skipped_day_keeps_its_id_when_the_first_finishes():
+    # The MeteoFrance shape of #496: the merge is shared, so a second run
+    # keeps the id it was listed under once the first run's day is over.
+    provider = meteoalarm.MeteoAlarmProvider()
+    feed = {"warnings": [_bulletin(day="2026-08-03"), _bulletin(day="2026-08-05")]}
+    config = {"country": "FR", "regions": ["FR101"]}
+
+    async def poll(now):
+        return await provider.async_fetch(
+            _Session(feed), config=config, options={"language": "fr"}, now=now
+        )
+
+    _, second = await poll(NOW)
+    (alone,) = await poll(datetime(2026, 8, 4, 6, tzinfo=timezone.utc))
+    assert alone.id == second.id
+    assert alone.onset == "2026-08-05T00:00:00+02:00"
+
+
 async def test_episode_escalation_takes_max_severity():
     # Middle day escalates. The entity should read orange and stay one entity.
     alerts = await _fetch(
