@@ -729,8 +729,13 @@ differs, and that predicate is the declared field of a
   (`conventions.EpisodeClaims`), and a run whose window overlaps or touches a
   remembered one keeps that id. A claim is forgotten one poll after its window
   closes, which is the poll the store needs to end the finished run before a
-  new run can be given its id. The memory is the provider instance's: a restart
-  or a reload of the entry starts empty and mints as on a first poll.
+  new run can be given its id. The memory is the provider instance's, and it
+  crosses a restart or a reload in the entry's restore file: a provider that
+  implements `RestorableProvider` has its `export_state` saved beside the alert
+  records and handed back through `restore_state` before the first fetch. The
+  poll time is saved with the claims, so they age across the downtime as if
+  nothing had stopped. With no file, or one that cannot be read, the provider
+  mints as on a first poll.
 - **Country-wide mode keeps the full-set key** and therefore still splits an
   episode when the footprint moves. Known limitation for both senders, accepted
   because exploding per region there would turn France into roughly 150 entities.
@@ -1823,14 +1828,12 @@ kept a cancelled warning up until its `expires`, sometimes for hours. The
 evidence is a 168 h probe on all 38 feeds at the provider's own cadence,
 against the WIS2 stream: 1,787 cancelled warnings all left the feed after their
 Cancel (median 567 s later), and 3,519 uncancelled ones all left after their
-`expires`. None left early and none came back. The FMI row keeps the retain
-policy. Its episode merge keeps a run's id only while the provider remembers
-it, and after a restart or an entry reload a run that had a finished run ahead
-of it is minted under that run's id; the id the store restored for it would
-then end as a cancel before the warning starts (#496). MeteoFrance shares the
-merge but keeps `ABSENCE_ENDS`: it has a second run only when an episode skips
-a forecast day, which no sample has shown, so the same false cancel stays
-possible there but unobserved.
+`expires`. None left early and none came back. The FMI row still keeps the
+retain policy. It was held back because its episode merge handed a finished
+run's id to the next run, whose own id would then have ended as a cancel
+before the warning started (#496). A run now keeps its id, across a restart
+too, so that reason is gone and moving the row to `ABSENCE_ENDS` is a change
+of its own. MeteoFrance shares the merge and already declares `ABSENCE_ENDS`.
 
 A MeteoFrance warning lifted early via a green marker still never reaches the
 store as a signal: the `keep` hook drops the marker (see

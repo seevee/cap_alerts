@@ -814,15 +814,13 @@ METEOFRANCE_CONVENTIONS = SourceConventions(
 # is load-bearing there only because of the green-marker collision FMI does
 # not have.
 #
-# Absence keeps the default retain policy, unlike the rest of MeteoAlarm
-# (#468). A run keeps its id from poll to poll only while the provider
-# remembers it (``EpisodeClaims``), and a restart or a reload of the entry
-# forgets. After one, a run that had a finished run ahead of it is minted
-# again under the window-free id, and the id the store restored for it leaves
-# the merged list while the warning is still upcoming (#496). Under
-# ``ABSENCE_ENDS`` that id would end as a cancel, with ``incident_removed``,
-# for a warning that has not started. Retained, it shows as a stale duplicate
-# until its expires instead.
+# Absence keeps the default retain policy for now, unlike the rest of
+# MeteoAlarm (#468). It was held back because the episode merge handed a
+# finished run's id to the next run, whose own id then left the merged list
+# while the warning was still upcoming: under ``ABSENCE_ENDS`` a cancel, with
+# ``incident_removed``, for a warning that has not started (#496). A run now
+# keeps its id (``EpisodeClaims``), across a restart too, so the reason is
+# gone; moving this row to ``ABSENCE_ENDS`` is its own change.
 FMI_CONVENTIONS = SourceConventions(
     severity=meteoalarm_awareness_severity,
     icon=meteoalarm_icon,

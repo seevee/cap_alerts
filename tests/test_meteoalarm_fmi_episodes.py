@@ -544,14 +544,55 @@ async def test_touching_run_carries_a_finished_runs_id_on():
 
 
 async def test_fresh_instance_mints_as_before():
-    # The gap this leaves (#496): the memory is the provider's, and a restart
-    # or an entry reload starts a new one. A run that had a finished run ahead
-    # of it is then minted as the first run listed, under the window-free id,
-    # and not under the id it held before. FMI stays on the retain policy for
-    # this reason; the test fails once the restore record reseeds the claims.
+    # With nothing carried over, a new instance mints as on a first poll: the
+    # one run listed takes the window-free id. That is every first install,
+    # and a restart whose restore file was lost.
     before = meteoalarm.MeteoAlarmProvider()
     morning, afternoon = await _poll(before, MORNING, AFTERNOON, now=_local(10))
 
     after = meteoalarm.MeteoAlarmProvider()
     (reminted,) = await _poll(after, AFTERNOON, now=_local(12, 30))
     assert reminted.id == morning.id != afternoon.id
+
+
+async def test_restored_instance_keeps_the_second_runs_id():
+    # A restart between the two runs (#496). The claims travel in the restore
+    # file as JSON, and the new instance gives the afternoon run the id the
+    # store restored for it instead of the finished morning run's.
+    before = meteoalarm.MeteoAlarmProvider()
+    morning, afternoon = await _poll(before, MORNING, AFTERNOON, now=_local(10))
+    saved = json.loads(json.dumps(before.export_state()))
+
+    after = meteoalarm.MeteoAlarmProvider()
+    after.restore_state(saved)
+    (kept,) = await _poll(after, AFTERNOON, now=_local(12, 30))
+    assert kept.id == afternoon.id != morning.id
+
+    # The morning run closed while nothing was running. Its claim is held for
+    # this first poll, so a run first listed now cannot take its id either.
+    again = meteoalarm.MeteoAlarmProvider()
+    again.restore_state(saved)
+    kept, evening = await _poll(again, AFTERNOON, EVENING, now=_local(12, 30))
+    assert kept.id == afternoon.id
+    assert evening.id not in (morning.id, afternoon.id)
+
+
+async def test_a_quiet_provider_exports_nothing():
+    provider = meteoalarm.MeteoAlarmProvider()
+    assert provider.export_state() == {}
+    assert await _poll(provider, now=_local(10)) == []
+    assert provider.export_state() == {}
+    provider.restore_state({})  # a file from a provider that kept nothing
+
+
+async def test_unreadable_saved_claims_are_dropped_with_a_warning(caplog):
+    # A restore file this build cannot read must not fail the entry: the merge
+    # mints as on a first poll and says why once.
+    provider = meteoalarm.MeteoAlarmProvider()
+    provider.restore_state({"episode_claims": {"begun_at": "yesterday"}})
+    assert "discarding unreadable episode claims" in caplog.text
+
+    (afternoon,) = await _poll(provider, AFTERNOON, now=_local(12, 30))
+    fresh = meteoalarm.MeteoAlarmProvider()
+    (expected,) = await _poll(fresh, AFTERNOON, now=_local(12, 30))
+    assert afternoon.id == expected.id

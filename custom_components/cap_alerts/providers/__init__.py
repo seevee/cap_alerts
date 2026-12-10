@@ -190,6 +190,25 @@ class PushIngest(Protocol):
 
 
 @runtime_checkable
+class RestorableProvider(Protocol):
+    """A provider that keeps memory between polls and wants it across a restart.
+
+    The coordinator saves ``export_state`` in the entry's restore file beside
+    the alert records, and hands it back through ``restore_state`` before the
+    first fetch of the next run (#496). The state is the provider's own: plain
+    JSON values, opaque to everything else.
+    """
+
+    def export_state(self) -> dict[str, Any]:
+        """What to save, or an empty mapping when there is nothing to keep."""
+        ...
+
+    def restore_state(self, state: Mapping[str, Any]) -> None:
+        """Take back a saved state. Never raises: what it cannot read, it drops."""
+        ...
+
+
+@runtime_checkable
 class StreamingProvider(Protocol):
     """A provider that can ingest in real time instead of polling."""
 

@@ -75,6 +75,14 @@ def _no_regions(alert: CAPAlert) -> tuple[RegionEntry, ...]:
     return ()
 
 
+def _aware(value: object) -> datetime:
+    """An exported instant read back; ``ValueError`` unless it carries an offset."""
+    parsed = datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None:
+        raise ValueError(f"instant without an offset: {value!r}")
+    return parsed
+
+
 # ``(sender, phenomenon, region scope)``: an episode key less its window, the
 # first three components ``episode_id`` hashes.
 EpisodeKey = tuple[str, str, str]
@@ -101,6 +109,8 @@ class EpisodeClaims:
     and held in memory only: a new instance starts with nothing remembered and
     the stage mints as it would on a first poll. The owner calls ``begin``
     once per poll, whether or not the poll lists anything for a stage to merge.
+    An owner that outlives a restart carries the memory over with ``export``
+    and ``load``.
     """
 
     def __init__(self) -> None:
@@ -124,6 +134,45 @@ class EpisodeClaims:
                 self._by_key[key] = kept
             else:
                 del self._by_key[key]
+
+    def export(self) -> dict[str, Any]:
+        """The memory as plain JSON values, empty when nothing is remembered."""
+        if not self._by_key or self._begun_at is None:
+            return {}
+        return {
+            "begun_at": self._begun_at.isoformat(),
+            "claims": [
+                {
+                    "key": list(key),
+                    "id": claim.id,
+                    "onset": claim.onset.isoformat(),
+                    "reach": claim.reach.isoformat(),
+                }
+                for key, claims in self._by_key.items()
+                for claim in claims
+            ],
+        }
+
+    def load(self, state: Mapping[str, Any]) -> None:
+        """Replace the memory with an ``export``. All of it or none.
+
+        The saved poll time comes back with the claims, so the first ``begin``
+        ages them as if no restart had happened: one whose window had closed
+        by the last poll before the save is forgotten there, and one that
+        closed while nothing was running is held for the one poll in which
+        the alert store ends the alert it restored for it.
+
+        Raises ``KeyError``, ``TypeError`` or ``ValueError`` on a state this
+        cannot read, and remembers nothing of it.
+        """
+        begun_at = _aware(state["begun_at"])
+        by_key: dict[EpisodeKey, list[EpisodeClaim]] = {}
+        for row in state["claims"]:
+            sender, event_key, region_key = (str(part) for part in row["key"])
+            by_key.setdefault((sender, event_key, region_key), []).append(
+                EpisodeClaim(str(row["id"]), _aware(row["onset"]), _aware(row["reach"]))
+            )
+        self._by_key, self._begun_at = by_key, begun_at
 
     def held(self, key: EpisodeKey) -> list[EpisodeClaim]:
         """The claims remembered for one episode key, earliest window first."""
