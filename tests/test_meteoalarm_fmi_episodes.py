@@ -146,6 +146,16 @@ async def _fetch(*warnings, regions=None, now):
     )
 
 
+async def _poll(provider, *warnings, now):
+    """One poll of a provider that is kept across polls, as an entry keeps it."""
+    return await provider.async_fetch(
+        _Session({"warnings": list(warnings)}),
+        config={"country": "FI", "regions": ["FI809"]},
+        options={"language": "fi"},
+        now=now,
+    )
+
+
 # --- the reported case: a warning split at midnight -----------------------
 
 # 22:00 Finnish time on 08-04: the evening message is in effect and the one
@@ -426,3 +436,122 @@ async def test_other_senders_are_untouched_by_the_fmi_dialect():
 
     # And FMI's own pair merged, country-wide, into one per footprint.
     assert len(by_sender[FMI]) == 2
+
+
+# --- a run keeps the id it was first listed under (#496) -------------------
+
+
+def _wind(onset: str, expires: str, uid: str) -> dict:
+    """One FI809 wind advisory on 2026-08-06, windows in Finnish local time."""
+    return _warning(
+        onset=f"2026-08-06T{onset}:00+03:00",
+        expires=f"2026-08-06T{expires}:00+03:00",
+        regions=("FI809",),
+        event="Kova tuuli merialueella",
+        awareness_type=WIND,
+        sent="2026-08-06T05:05:23+03:00",
+        uid=uid,
+    )
+
+
+def _local(hour: int, minute: int = 0) -> datetime:
+    """A poll time on 2026-08-06, given in Finnish local time (UTC+3)."""
+    return datetime(2026, 8, 6, hour - 3, minute, tzinfo=timezone.utc)
+
+
+MORNING = _wind("09:00", "12:00", "morning")
+AFTERNOON = _wind("13:00", "15:00", "afternoon")
+LATE_AFTERNOON = _wind("15:00", "18:00", "late-afternoon")
+EVENING = _wind("19:00", "21:00", "evening")
+
+
+async def test_second_run_keeps_its_id_when_the_first_finishes():
+    # The issue's case. Both runs are listed at 10:00; at 12:00 the first has
+    # finished, and the second used to take over its id an hour before its own
+    # start, leaving the id it had been tracked under absent.
+    provider = meteoalarm.MeteoAlarmProvider()
+    first, second = await _poll(provider, MORNING, AFTERNOON, now=_local(10))
+    assert first.id != second.id
+
+    # Whether the feed still lists the finished message or has withdrawn it.
+    (still_listed,) = await _poll(provider, MORNING, AFTERNOON, now=_local(12))
+    (withdrawn,) = await _poll(provider, AFTERNOON, now=_local(13))
+    assert still_listed.id == withdrawn.id == second.id
+    assert (withdrawn.onset, withdrawn.expires) == (second.onset, second.expires)
+
+
+async def test_chained_later_run_keeps_its_id_as_messages_finish():
+    # The second run is itself a chain. Its tie-breaker window is its first
+    # message's, so no id derived from one poll survives that message ending.
+    provider = meteoalarm.MeteoAlarmProvider()
+    feed = (MORNING, AFTERNOON, LATE_AFTERNOON)
+    _, chain = await _poll(provider, *feed, now=_local(10))
+    assert len(chain.episode_days) == 2
+
+    (after_first_run,) = await _poll(provider, *feed, now=_local(13))
+    (after_first_message,) = await _poll(provider, *feed, now=_local(15))
+    assert after_first_run.id == after_first_message.id == chain.id
+    assert after_first_message.onset == "2026-08-06T15:00:00+03:00"
+
+
+async def test_new_run_does_not_inherit_a_finished_runs_id():
+    # A run first listed in the poll that drops a finished one. Given the
+    # finished run's id, the store would see one warning change into another:
+    # no ending for the first, no arrival for the second.
+    provider = meteoalarm.MeteoAlarmProvider()
+    (morning,) = await _poll(provider, MORNING, now=_local(11))
+    (evening,) = await _poll(provider, MORNING, EVENING, now=_local(12))
+    assert evening.id != morning.id
+
+    # And it keeps the id it was given once the finished run is forgotten.
+    (later,) = await _poll(provider, EVENING, now=_local(12, 10))
+    (much_later,) = await _poll(provider, EVENING, now=_local(20))
+    assert later.id == much_later.id == evening.id
+
+
+async def test_finished_run_is_forgotten_through_quiet_polls():
+    # Polls that list nothing still pass the time. A warning issued after a
+    # quiet spell is minted as on a first poll, so its id does not depend on
+    # what the provider happened to see before, or on a restart in between.
+    provider = meteoalarm.MeteoAlarmProvider()
+    (morning,) = await _poll(provider, MORNING, now=_local(11))
+    assert await _poll(provider, now=_local(12)) == []
+    assert await _poll(provider, now=_local(12, 10)) == []
+    (evening,) = await _poll(provider, EVENING, now=_local(16))
+    assert evening.id == morning.id
+
+
+async def test_run_absent_for_one_poll_returns_under_its_id():
+    # A feed gap is not an ending. The claim is kept until the run's window
+    # closes, so the run comes back as the warning it was.
+    provider = meteoalarm.MeteoAlarmProvider()
+    _, afternoon = await _poll(provider, MORNING, AFTERNOON, now=_local(10))
+    (only_morning,) = await _poll(provider, MORNING, now=_local(10, 10))
+    assert only_morning.id != afternoon.id
+
+    (returned,) = await _poll(provider, AFTERNOON, now=_local(12, 30))
+    assert returned.id == afternoon.id
+
+
+async def test_touching_run_carries_a_finished_runs_id_on():
+    # A message that starts where a finished run ended is that run continuing,
+    # exactly as if both had been listed together: one warning, one id.
+    provider = meteoalarm.MeteoAlarmProvider()
+    (afternoon,) = await _poll(provider, AFTERNOON, now=_local(14))
+    (carried,) = await _poll(provider, AFTERNOON, LATE_AFTERNOON, now=_local(15))
+    assert carried.id == afternoon.id
+    assert carried.onset == "2026-08-06T15:00:00+03:00"
+
+
+async def test_fresh_instance_mints_as_before():
+    # The gap this leaves (#496): the memory is the provider's, and a restart
+    # or an entry reload starts a new one. A run that had a finished run ahead
+    # of it is then minted as the first run listed, under the window-free id,
+    # and not under the id it held before. FMI stays on the retain policy for
+    # this reason; the test fails once the restore record reseeds the claims.
+    before = meteoalarm.MeteoAlarmProvider()
+    morning, afternoon = await _poll(before, MORNING, AFTERNOON, now=_local(10))
+
+    after = meteoalarm.MeteoAlarmProvider()
+    (reminted,) = await _poll(after, AFTERNOON, now=_local(12, 30))
+    assert reminted.id == morning.id != afternoon.id

@@ -6,6 +6,8 @@ import pytest
 
 from custom_components.cap_alerts.conventions import (
     CONVENTIONS,
+    EpisodeClaim,
+    EpisodeClaims,
     SourceConventions,
     StageContext,
     conventions_for,
@@ -144,6 +146,27 @@ def test_stages_pass_foreign_senders_through_untouched(alert_factory, sender):
     )
     for run in conventions.stages_at("explode") + conventions.stages_at("merge"):
         assert run(list(alerts), ctx) == alerts
+
+
+def test_episode_claim_outlives_its_window_by_one_poll():
+    # The alert store needs one poll to see a finished run's id absent and end
+    # it, so the claim is still held in the first poll after its window.
+    key = ("sender", "1", "FI809")
+    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    claims = EpisodeClaims()
+    claims.begin(hour[0])
+    claims.add(key, EpisodeClaim("later", hour[3], hour[5]))
+    claims.add(key, EpisodeClaim("earlier", hour[0], hour[2]))
+
+    claims.begin(hour[1])
+    assert [c.id for c in claims.held(key)] == ["earlier", "later"]
+    claims.begin(hour[3])  # the first poll after "earlier" closed
+    assert [c.id for c in claims.held(key)] == ["earlier", "later"]
+    claims.begin(hour[4])
+    assert [c.id for c in claims.held(key)] == ["later"]
+    claims.begin(hour[5])
+    claims.begin(hour[5])
+    assert claims.held(key) == []
 
 
 # ---------------------------------------------------------------------------

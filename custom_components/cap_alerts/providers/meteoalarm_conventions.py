@@ -22,6 +22,9 @@ from ..const import (
 )
 from ..conventions import (
     ABSENCE_ENDS,
+    EpisodeClaim,
+    EpisodeClaims,
+    EpisodeKey,
     PipelineStage,
     RegionEntry,
     SourceConventions,
@@ -535,6 +538,26 @@ def _merge_run(
     )
 
 
+def _carried_claim(
+    held: list[EpisodeClaim], used: set[str], window: tuple[datetime, datetime] | None
+) -> EpisodeClaim | None:
+    """The remembered claim this run carries on, if any.
+
+    A run carries a claim on when their windows overlap or touch. That is the
+    contiguity FMI's run rule cuts on, and MeteoFrance's consecutive days
+    touch at midnight, so under either rule two runs the split kept apart do
+    not reach one another's claim. Each claim goes to one run, the earliest
+    that reaches it. A run whose window cannot be read carries nothing on.
+    """
+    if window is None:
+        return None
+    onset, reach = window
+    for claim in held:
+        if claim.id not in used and onset <= claim.reach and reach >= claim.onset:
+            return claim
+    return None
+
+
 def _merge_episodes(
     alerts: list[CAPAlert], ctx: StageContext, dialect: EpisodeDialect
 ) -> list[CAPAlert]:
@@ -547,8 +570,11 @@ def _merge_episodes(
     if not any(a.sender == dialect.sender for a in alerts):
         return alerts
 
+    # Without a caller's memory every merge is a first poll.
+    claims = ctx.claims if ctx.claims is not None else EpisodeClaims()
+
     passthrough = [a for a in alerts if a.sender != dialect.sender]
-    groups: dict[tuple[str, str, str], list[CAPAlert]] = {}
+    groups: dict[EpisodeKey, list[CAPAlert]] = {}
     for alert in alerts:
         if alert.sender != dialect.sender or _is_finished(alert, ctx.now):
             continue
@@ -556,21 +582,39 @@ def _merge_episodes(
 
     merged: list[CAPAlert] = []
     for key, members in groups.items():
-        runs = dialect.split(members)
-        for index, run in enumerate(runs):
-            # The earliest run keeps the window-free id — surviving the message
-            # split is the entire point. A *second* live run for one phenomenon
-            # and region is normal for FMI (two wind advisories an hour apart)
-            # and needs MeteoFrance to skip a forecast day mid-episode, which
-            # 227 live samples never showed. Either way the runs must not
-            # collide on a single id, because the alert store keys by id and
-            # would silently drop one. Later runs therefore re-add their first
-            # message's window — at the dialect's own granularity
-            # (``EpisodeDialect.window_key``) — which churns only the pending
-            # entity and never the one currently in effect.
-            first = run[0]
-            window_key = "" if index == 0 else dialect.window_key(first)
-            merged.append(_merge_run(run, key, window_key))
+        held = claims.held(key)
+        used: set[str] = set()
+        for run in dialect.split(members):
+            # A run keeps the id it was first listed under (#496). Deriving
+            # the id from the poll alone cannot do that: once an earlier run
+            # finishes and leaves, a later run is the first one listed, and
+            # its own first message finishes in turn.
+            #
+            # A run seen for the first time is minted here. The window-free id
+            # goes to the first such run, unless a remembered run still holds
+            # it: surviving the message split is the entire point of that id.
+            # A *second* live run for one phenomenon and region is normal for
+            # FMI (two wind advisories an hour apart) and needs MeteoFrance to
+            # skip a forecast day mid-episode, which 227 live samples never
+            # showed. Either way the runs must not collide on a single id,
+            # because the alert store keys by id and would silently drop one.
+            # Such a run therefore re-adds its first message's window, at the
+            # dialect's own granularity (``EpisodeDialect.window_key``).
+            alert = _merge_run(run, key, "")
+            onset = parse_instant(alert.onset)
+            reach = parse_instant(alert.expires)
+            window = (onset, reach) if onset and reach else None
+            claim = _carried_claim(held, used, window)
+            if claim is not None and window is not None:
+                alert = replace(alert, id=claim.id)
+                claim.onset, claim.reach = window
+            else:
+                if alert.id in used or any(c.id == alert.id for c in held):
+                    alert = _merge_run(run, key, dialect.window_key(run[0]))
+                if window is not None:
+                    claims.add(key, EpisodeClaim(alert.id, *window))
+            used.add(alert.id)
+            merged.append(alert)
     merged.sort(key=lambda a: (ts_sort_key(a.onset), a.event, a.id))
     return passthrough + merged
 
@@ -771,11 +815,14 @@ METEOFRANCE_CONVENTIONS = SourceConventions(
 # not have.
 #
 # Absence keeps the default retain policy, unlike the rest of MeteoAlarm
-# (#468). When a run finishes, the next run of the same episode key takes its
-# window-free id, and the next run's own id leaves the merged list while it is
-# still upcoming (#496). Under ``ABSENCE_ENDS`` that id would end as a cancel,
-# with ``incident_removed``, for a warning that has not started. Retained, it
-# shows as a stale duplicate until its expires instead.
+# (#468). A run keeps its id from poll to poll only while the provider
+# remembers it (``EpisodeClaims``), and a restart or a reload of the entry
+# forgets. After one, a run that had a finished run ahead of it is minted
+# again under the window-free id, and the id the store restored for it leaves
+# the merged list while the warning is still upcoming (#496). Under
+# ``ABSENCE_ENDS`` that id would end as a cancel, with ``incident_removed``,
+# for a warning that has not started. Retained, it shows as a stale duplicate
+# until its expires instead.
 FMI_CONVENTIONS = SourceConventions(
     severity=meteoalarm_awareness_severity,
     icon=meteoalarm_icon,
