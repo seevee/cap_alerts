@@ -1828,12 +1828,11 @@ kept a cancelled warning up until its `expires`, sometimes for hours. The
 evidence is a 168 h probe on all 38 feeds at the provider's own cadence,
 against the WIS2 stream: 1,787 cancelled warnings all left the feed after their
 Cancel (median 567 s later), and 3,519 uncancelled ones all left after their
-`expires`. None left early and none came back. The FMI row still keeps the
-retain policy. It was held back because its episode merge handed a finished
-run's id to the next run, whose own id would then have ended as a cancel
-before the warning started (#496). A run now keeps its id, across a restart
-too, so that reason is gone and moving the row to `ABSENCE_ENDS` is a change
-of its own. MeteoFrance shares the merge and already declares `ABSENCE_ENDS`.
+`expires`. None left early and none came back. The MeteoFrance and FMI rows
+restate the policy, since a sender row replaces the provider's. FMI's was
+held on retain until a merged run kept its id from poll to poll and across a
+restart (#496): before that, a finished run handed its id to the next run,
+whose own id would have ended as a cancel before the warning started.
 
 A MeteoFrance warning lifted early via a green marker still never reaches the
 store as a signal: the `keep` hook drops the marker (see

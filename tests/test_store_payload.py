@@ -397,22 +397,15 @@ def test_absence_ends_policy_terminates_immediately(hass, alert_factory):
     assert [e for e, _ in _fired(hass)] == ["incident_removed"]
 
 
-@pytest.mark.parametrize(
-    ("sender", "ends"),
-    [
-        ("dwd@dwd.de", True),
-        ("vigilance@meteo.fr", True),
-        ("cap@fmi.fi", False),
-    ],
-)
+@pytest.mark.parametrize("sender", ["dwd@dwd.de", "vigilance@meteo.fr", "cap@fmi.fi"])
 def test_meteoalarm_withdrawal_ends_a_warning_before_its_expires(
-    hass, alert_factory, sender, ends
+    hass, alert_factory, sender
 ):
     """The shipped table, not a patched one: a withdrawn warning is cancelled (#468).
 
     The MeteoAlarm feeds drop a cancelled warning without listing the Cancel,
-    so absence before ``expires`` reads as a cancel. FMI keeps the retain
-    policy, so its warning stays, marked stale.
+    so absence before ``expires`` reads as a cancel, on the provider row and
+    on both sender rows that replace it.
     """
     from custom_components.cap_alerts.normalize import normalize_alerts
 
@@ -434,15 +427,10 @@ def test_meteoalarm_withdrawal_ends_a_warning_before_its_expires(
 
     result = store.process([])
 
-    if ends:
-        assert result == []
-        fired = _fired(hass)
-        assert [e for e, _ in fired] == ["incident_removed"]
-        assert fired[0][1]["phase"] == "cancel"
-    else:
-        assert [a.id for a in result] == ["a"]
-        assert result[0].stale is True
-        assert _fired(hass) == []
+    assert result == []
+    fired = _fired(hass)
+    assert [e for e, _ in fired] == ["incident_removed"]
+    assert fired[0][1]["phase"] == "cancel"
 
 
 def test_absence_ends_policy_terminates_without_expiry(hass, alert_factory):
