@@ -165,8 +165,9 @@ class AlertStore:
         # before its ``expires``. If the same id is then listed live again,
         # the source had dropped a live alert and the ending was a false
         # all-clear, which nothing else would show: the revival is an ordinary
-        # first sighting. Kept only to log that case, and aged out with the
-        # tombstones. Scope changes and supersession are not recorded here.
+        # first sighting. Kept only to log that case, at info so a source whose
+        # feed blinks (the Australian states) does not fill the log at the
+        # default level; aged out with the tombstones. Scope changes and supersession are not recorded here.
         self._ended_on_absence: dict[str, datetime] = {}
         # Alert ids this entry had entities for before the boot, not yet seen by
         # a reconciliation (issue #250), mapped to the event name the registry
@@ -335,7 +336,7 @@ class AlertStore:
                     self._tombstoned_identifiers.pop(ref_id, None)
                 ended_at = self._ended_on_absence.pop(alert_id, None)
                 if ended_at is not None:
-                    _LOGGER.warning(
+                    _LOGGER.info(
                         "%s entry %s: alert %s (%s) is listed again %d min after "
                         "it left the feed and was ended as cancelled; the "
                         "source dropped a live alert, and it returns as a new "

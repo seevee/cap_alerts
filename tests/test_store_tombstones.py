@@ -253,20 +253,21 @@ def test_a_dropped_alert_that_returns_live_is_logged(hass, alert_factory, caplog
     store.process(live)
     with _ends_on_absence():
         store.process([])
-    with caplog.at_level("WARNING", logger="custom_components.cap_alerts.store"):
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
         store.process(live)
 
-    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
-    assert len(warnings) == 1
-    assert "alert a (Wind) is listed again" in warnings[0].getMessage()
-    assert "meteoalarm entry" in warnings[0].getMessage()
+    logged = [r for r in caplog.records if "is listed again" in r.getMessage()]
+    assert len(logged) == 1
+    assert logged[0].levelname == "INFO"
+    assert "alert a (Wind) is listed again" in logged[0].getMessage()
+    assert "meteoalarm entry" in logged[0].getMessage()
     assert _events(hass) == ["incident_created", "incident_removed", "incident_created"]
 
     # Listed again on the next poll: nothing new to report.
     caplog.clear()
-    with caplog.at_level("WARNING", logger="custom_components.cap_alerts.store"):
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
         store.process(live)
-    assert not caplog.records
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]
 
 
 def test_a_scope_change_return_is_not_logged(hass, alert_factory, caplog):
@@ -277,10 +278,10 @@ def test_a_scope_change_return_is_not_logged(hass, alert_factory, caplog):
     live = normalize_alerts([alert_factory(id="a", expires="2099-01-01T00:00:00Z")])
     store.process(live)
     store.process([], scope_changed=True)
-    with caplog.at_level("WARNING", logger="custom_components.cap_alerts.store"):
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
         store.process(live, scope_changed=True)
 
-    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]
 
 
 def test_a_return_after_an_announced_ending_is_not_logged(hass, alert_factory, caplog):
@@ -292,7 +293,7 @@ def test_a_return_after_an_announced_ending_is_not_logged(hass, alert_factory, c
     ended = normalize_alerts([_eccc(alert_factory, id="a", lifecycle_status="ended")])
     store.process(live)
     store.process(ended)
-    with caplog.at_level("WARNING", logger="custom_components.cap_alerts.store"):
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
         store.process(live)
 
-    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]

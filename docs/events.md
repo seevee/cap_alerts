@@ -95,8 +95,9 @@ ending (`ABSENCE_ENDS`); for such a source absence terminates immediately.
 MeteoAlarm is that source, except for Finland's warnings: its feeds drop a
 cancelled warning but never list the Cancel. An alert ended because it left
 the feed before its `expires`, on any source, that is then listed again was a
-false all-clear, and the integration logs a warning naming it; the return
-itself is an ordinary `incident_created`. And
+false all-clear. The integration logs it at info level, naming the alert, so
+set `custom_components.cap_alerts.store: info` under `logger:` to see it; the
+return itself is an ordinary `incident_created`. And
 a change of *scope* — the tracker crosses a border, a zone is reconfigured,
 the marine filter is toggled — suspends retention for that cycle, because
 those alerts have gone out of scope rather than unobserved.
