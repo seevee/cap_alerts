@@ -406,13 +406,31 @@ def test_every_retaining_source_has_a_way_out():
     # BBK's MoWaS documents carry no <expires> either, and warnung.bund.de
     # lists live warnings only, so withdrawal is the end there too. GeoSphere
     # puts an end time on every warning, so time ends it before absence has to.
+    # FMI stays on the retain policy for its merged ids (see the next test).
     assert without_exit == {
-        "meteoalarm",
         "wmo",
         "gdacs",
         "bbk",
         "au",
         "geosphere",
-        f"meteoalarm/{METEOFRANCE_SENDER}",
         f"meteoalarm/{FMI_SENDER}",
     }
+
+
+def test_meteoalarm_absence_ends_except_for_fmi():
+    """Withdrawal ends a MeteoAlarm warning, on every row but Finland's (#468).
+
+    The country feeds never list a Cancel, so the provider row declares
+    ``ABSENCE_ENDS``. A sender row replaces the provider's, so MeteoFrance has
+    to restate it. FMI must not: its merge hands a finished run's id to the
+    next run, and the next run's own id would then end as a cancel before the
+    warning starts.
+    """
+    from custom_components.cap_alerts.conventions import ABSENCE_ENDS, ABSENCE_RETAIN
+
+    assert conventions_for("meteoalarm").absence_policy == ABSENCE_ENDS
+    assert conventions_for("meteoalarm", "dwd@dwd.de").absence_policy == ABSENCE_ENDS
+    assert (
+        conventions_for("meteoalarm", METEOFRANCE_SENDER).absence_policy == ABSENCE_ENDS
+    )
+    assert conventions_for("meteoalarm", FMI_SENDER).absence_policy == ABSENCE_RETAIN

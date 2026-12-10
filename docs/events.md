@@ -91,7 +91,9 @@ The rule now, in order:
 Two things end retention early, and both are properties of the query or the
 source, never of a single message. A source can declare — in the integration's
 convention table — that withdrawing a record is genuinely how it announces an
-ending (`ABSENCE_ENDS`); for such a source absence terminates immediately. And
+ending (`ABSENCE_ENDS`); for such a source absence terminates immediately.
+MeteoAlarm is that source, except for Finland's warnings: its feeds drop a
+cancelled warning but never list the Cancel. And
 a change of *scope* — the tracker crosses a border, a zone is reconfigured,
 the marine filter is toggled — suspends retention for that cycle, because
 those alerts have gone out of scope rather than unobserved.

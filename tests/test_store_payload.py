@@ -397,6 +397,54 @@ def test_absence_ends_policy_terminates_immediately(hass, alert_factory):
     assert [e for e, _ in _fired(hass)] == ["incident_removed"]
 
 
+@pytest.mark.parametrize(
+    ("sender", "ends"),
+    [
+        ("dwd@dwd.de", True),
+        ("vigilance@meteo.fr", True),
+        ("cap@fmi.fi", False),
+    ],
+)
+def test_meteoalarm_withdrawal_ends_a_warning_before_its_expires(
+    hass, alert_factory, sender, ends
+):
+    """The shipped table, not a patched one: a withdrawn warning is cancelled (#468).
+
+    The MeteoAlarm feeds drop a cancelled warning without listing the Cancel,
+    so absence before ``expires`` reads as a cancel. FMI keeps the retain
+    policy, so its warning stays, marked stale.
+    """
+    from custom_components.cap_alerts.normalize import normalize_alerts
+
+    store = _store(hass, "meteoalarm")
+    store.process(
+        normalize_alerts(
+            [
+                alert_factory(
+                    id="a",
+                    provider="meteoalarm",
+                    sender=sender,
+                    msg_type="Alert",
+                    expires="2099-01-01T00:00:00Z",
+                )
+            ]
+        )
+    )
+    hass.bus.async_fire.reset_mock()
+
+    result = store.process([])
+
+    if ends:
+        assert result == []
+        fired = _fired(hass)
+        assert [e for e, _ in fired] == ["incident_removed"]
+        assert fired[0][1]["phase"] == "cancel"
+    else:
+        assert [a.id for a in result] == ["a"]
+        assert result[0].stale is True
+        assert _fired(hass) == []
+
+
 def test_absence_ends_policy_terminates_without_expiry(hass, alert_factory):
     """The convention, not the missing field, is what makes absence count."""
     from custom_components.cap_alerts import store as store_mod

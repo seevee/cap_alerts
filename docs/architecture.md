@@ -1805,12 +1805,23 @@ The case is measured, not defensive: of 113 WMO authorities serving CAP, 20 of
 envelope either. Hong Kong omits it on 44% of blocks and China on 16%. WMO has
 neither exit, so those alerts terminate on absence.
 
-One known limitation: a MeteoFrance warning lifted early via a green marker is
-retained stale until its day-end expiry, because the marker is dropped by the
-`keep` hook before the store can read it as a signal — see
+MeteoAlarm is the one source that declares `ABSENCE_ENDS` (#468). Its country
+feeds withdraw a cancelled warning but never list the Cancel, so retaining it
+kept a cancelled warning up until its `expires`, sometimes for hours. The
+evidence is a 168 h probe on all 38 feeds at the provider's own cadence,
+against the WIS2 stream: 1,787 cancelled warnings all left the feed after their
+Cancel (median 567 s later), and 3,519 uncancelled ones all left after their
+`expires`. None left early and none came back. The FMI row keeps the retain
+policy, because its episode merge hands a finished run's id to the next run of
+the same warning, and the next run's own id would end as a cancel before it
+starts.
+
+A MeteoFrance warning lifted early via a green marker still never reaches the
+store as a signal: the `keep` hook drops the marker (see
 `meteofrance_is_live_warning` in `providers/meteoalarm_conventions.py` for why
-it cannot be
-forwarded as a terminal record.
+it cannot be forwarded as a terminal record). It ends once the feed withdraws
+the lifted bulletin. Whether the feed does that on lifting is unobserved, since
+no French warning left the feed early during the probe.
 
 NWS gets an explicit termination signal instead of relying on that fallback:
 `NWSProvider._fetch_cancellations` queries `?message_type=cancel` on the

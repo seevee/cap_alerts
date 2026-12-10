@@ -21,6 +21,7 @@ from ..const import (
     METEOALARM_COUNTRY_NAMES,
 )
 from ..conventions import (
+    ABSENCE_ENDS,
     PipelineStage,
     RegionEntry,
     SourceConventions,
@@ -254,12 +255,13 @@ def meteofrance_is_live_warning(alert: CAPAlert) -> bool:
     format change can never silently drop real alerts. The table gates this on
     the sender; the shape is unverified for other authorities.
 
-    Known interplay with absence retention: a green marker is also how
-    MeteoFrance announces a warning lifted early, and dropping it here means
-    that announcement never reaches the alert store — the lifted warning goes
-    absent and is retained ``stale`` until its published expiry (end of the
-    forecast day) instead of clearing on the next poll. Accepted deliberately:
-    the marker cannot be forwarded as a terminal record, because the
+    Known interplay with absence: a green marker is also how MeteoFrance
+    announces a warning lifted early, and dropping it here means that
+    announcement never reaches the alert store. The row's ``ABSENCE_ENDS``
+    still ends the lifted warning once the feed withdraws its bulletin (#468);
+    whether the feed does that on lifting is unobserved, since no French
+    warning left the feed before its expires in seven days of polling. The
+    marker cannot be forwarded as a terminal record, because the
     zero-length shape routinely coexists with a *live* bulletin of the same
     episode (a green day alongside a warned day), so treating any marker as
     termination would end running warnings — the displacement bug of issue #37
@@ -731,22 +733,32 @@ def resolve_language(language: str) -> str:
 # The rows
 # ---------------------------------------------------------------------------
 
+# Absence ends a MeteoAlarm warning (#468). The country feeds withdraw a
+# cancelled warning but never list the Cancel itself, so retaining it would
+# keep a cancelled warning up until its expires. Measured over 168 h on all 38
+# feeds at the provider's own cadence, against the WIS2 stream: 1,787
+# cancelled warnings, every one withdrawn after its Cancel (median 567 s), and
+# 3,519 uncancelled warnings, every one withdrawn after its expires. None left
+# early and none reappeared, so in that week withdrawal meant ended.
 METEOALARM_CONVENTIONS = SourceConventions(
     severity=meteoalarm_awareness_severity,
     icon=meteoalarm_icon,
     resolve_language=resolve_language,
     country_code=resolve_country_code,
+    absence_policy=ABSENCE_ENDS,
 )
 
 
 # A sender-scoped row replaces the provider's, so the MeteoAlarm severity
-# derivation and icon classifier are restated here rather than inherited.
+# derivation, icon classifier and absence policy are restated here rather
+# than inherited.
 METEOFRANCE_CONVENTIONS = SourceConventions(
     severity=meteoalarm_awareness_severity,
     icon=meteoalarm_icon,
     identity=meteofrance_identity,
     keep=meteofrance_is_live_warning,
     stages=episode_stages(METEOFRANCE_EPISODES),
+    absence_policy=ABSENCE_ENDS,
 )
 
 
@@ -757,6 +769,13 @@ METEOFRANCE_CONVENTIONS = SourceConventions(
 # either: the merge re-mints every shipped id, and MeteoFrance's identity hook
 # is load-bearing there only because of the green-marker collision FMI does
 # not have.
+#
+# Absence keeps the default retain policy, unlike the rest of MeteoAlarm
+# (#468). When a run finishes, the next run of the same episode key takes its
+# window-free id, and the next run's own id leaves the merged list while it is
+# still upcoming (#496). Under ``ABSENCE_ENDS`` that id would end as a cancel,
+# with ``incident_removed``, for a warning that has not started. Retained, it
+# shows as a stale duplicate until its expires instead.
 FMI_CONVENTIONS = SourceConventions(
     severity=meteoalarm_awareness_severity,
     icon=meteoalarm_icon,
