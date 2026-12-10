@@ -27,7 +27,7 @@ and the provider docstrings:
 | :-- | :-- | :-- | :-- | :-- |
 | NWS | yes, 0 of 629 messages missing (#122) | CAP `msgType=Cancel` via the lookup | yes, `discovers_terminations=True` (nws_conventions.py:318) | at `expires`, or in the cycle the cancel lookup returns it |
 | ECCC | yes, 0 of 144 blocks missing (#122) | `ended`, `cancelled`, `transitioned_out` (eccc_conventions.py:32) | no | at `expires`, or on a terminal `Alert_Location_Status` |
-| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (meteoalarm_conventions.py:743) | no | on absence (absence-ends branch, #468); Finland's FMI row at `expires` (#496) |
+| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (meteoalarm_conventions.py:787) | no | on absence (absence-ends branch, #468) |
 | WMO | 20 of 510 blocks missing, 100% on Macao and Curaçao (#122) | none (wmo_conventions.py:32) | no | at `expires` when published, otherwise on absence (last branch) |
 | GDACS | never (providers/gdacs.py:29) | none (gdacs_conventions.py:46) | no | on absence (last branch) |
 | BBK / NINA | DWD relay yes, MoWaS none (providers/bbk.py:38) | none (bbk_conventions.py:134) | no | DWD at `expires`, MoWaS on absence (last branch), which the provider brings forward when the document 302s into `archive/` (providers/bbk.py:52) |
@@ -36,8 +36,9 @@ and the provider docstrings:
 | U.S. Tsunami Warning Centers | yes, 1 to 2.5 h out (providers/twc.py:35) | `cancelled` (twc_conventions.py:27) | no | at `expires`, or on a `Tsunami Cancellation` bulletin |
 
 The MeteoAlarm and MeteoFrance rows set `absence_policy=ABSENCE_ENDS`
-(meteoalarm_conventions.py:748, 761) since #468. Every other row, FMI's
-included, takes the default (conventions.py:318).
+(meteoalarm_conventions.py:792, 805) since #468, and FMI's (:831) since a
+merged run keeps its id (#496). Every other row takes the default
+(conventions.py:430).
 
 | WMO authority (#122 sample) | `<info>` blocks | No `<expires>` |
 | :-- | --: | --: |

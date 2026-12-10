@@ -92,11 +92,11 @@ Two things end retention early, and both are properties of the query or the
 source, never of a single message. A source can declare — in the integration's
 convention table — that withdrawing a record is genuinely how it announces an
 ending (`ABSENCE_ENDS`); for such a source absence terminates immediately.
-MeteoAlarm is that source, except for Finland's warnings: its feeds drop a
-cancelled warning but never list the Cancel. An alert ended because it left
-the feed before its `expires`, on any source, that is then listed again was a
-false all-clear. The integration logs it at info level, naming the alert, so
-set `custom_components.cap_alerts.store: info` under `logger:` to see it; the
+MeteoAlarm is that source: its feeds drop a cancelled warning but never list
+the Cancel. An alert ended because it left the feed before its `expires`, on
+any source, that is then listed again was a false all-clear. The integration
+logs it at info level, naming the alert, so set
+`custom_components.cap_alerts.store: info` under `logger:` to see it; the
 return itself is an ordinary `incident_created`. And
 a change of *scope* — the tracker crosses a border, a zone is reconfigured,
 the marine filter is toggled — suspends retention for that cycle, because

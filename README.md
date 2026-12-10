@@ -332,7 +332,7 @@ ends on absence instead. That covers every GDACS and Australian alert, BBK
 MoWaS messages, and a few WMO authorities. MeteoAlarm is the other exception:
 its feeds drop a cancelled warning without listing the Cancel, and a week of
 measurement showed they drop nothing else early, so a MeteoAlarm warning ends
-when it leaves the feed. Finland's warnings are retained as before.
+when it leaves the feed.
 
 Full payload schema and semantics: [`docs/events.md`](docs/events.md).
 
