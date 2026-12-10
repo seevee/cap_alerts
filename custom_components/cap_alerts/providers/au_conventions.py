@@ -60,16 +60,18 @@ def au_icon(alert: CAPAlert, event: str) -> str | None:
 
 # Australian Warning System tier → CAP canonical tier (issue #127). The three
 # national tiers map onto the top three CAP tiers; the informational tiers
-# below the ladder — QLD ``Information``, NSW ``Not Applicable`` (an incident
-# with no warning attached, a grass fire under control) and ``Planned Burn``
-# (a hazard reduction) — are ``minor`` rather than ``unknown``: they are the
-# bottom of a ladder the agency publishes, not an absence of information.
+# below the ladder — QLD ``Information`` and ``Notification`` (a smoke notice,
+# first seen 2026-12-10, #494), NSW ``Not Applicable`` (an incident with no
+# warning attached, a grass fire under control) and ``Planned Burn`` (a hazard
+# reduction) — are ``minor`` rather than ``unknown``: they are the bottom of a
+# ladder the agency publishes, not an absence of information.
 # Keys are casefolded.
 _AU_ALERT_LEVEL_SEVERITY = {
     "emergency warning": "extreme",
     "watch and act": "severe",
     "advice": "moderate",
     "information": "minor",
+    "notification": "minor",
     "not applicable": "minor",
     "planned burn": "minor",
 }

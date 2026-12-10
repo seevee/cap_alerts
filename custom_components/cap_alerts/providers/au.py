@@ -219,7 +219,8 @@ def alert_level_rank(level: str) -> int:
 
     ``1`` for Advice through ``3`` for Emergency Warning; ``0`` for anything
     else, which is where the agencies' informational tiers (``Information``,
-    ``Not Applicable``, ``Planned Burn``) and alerts with no tier sit.
+    ``Notification``, ``Not Applicable``, ``Planned Burn``) and alerts with no
+    tier sit.
     """
     wanted = level.strip().casefold()
     for index, label in enumerate(AU_ALERT_LEVELS, start=1):
