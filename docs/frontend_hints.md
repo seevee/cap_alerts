@@ -122,7 +122,9 @@ hours; the U.S. tsunami centers: `sent` plus one hour). An `expires` at or
 before `onset` is not safe to read as "ends before it starts" *or* as "still
 coming": MeteoAlarm Switzerland sends a superseded message that way,
 Météo-France a zero-length marker. Show it as the feed sent it. The integration
-retires an alert on `expires` either way.
+retires an alert on `expires` either way, except an NWS alert the feed still
+lists, which stays live up to six hours past `expires` while its follow-up is
+on the way (capped at `ends`, and none for a VTEC `UPG` or `CAN`).
 
 An alert with `onset` in the future is **upcoming**, not active — this is the
 split the count sensor exposes. Cards showing a "now" view should honour it.

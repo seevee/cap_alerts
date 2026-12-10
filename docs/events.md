@@ -336,9 +336,9 @@ happen at ECCC in practice (watches tend to stay up beside warnings). The
 field ships without ever having been observed on the case it was requested
 for.
 
-## Cross-poll supersession (ECCC)
+## Cross-poll supersession
 
-For ECCC, an `incident_removed` event is **not** fired when a disappearing alert's CAP `<identifier>` appears in any incoming alert's `references` list. In that case, `incident_updated` is fired for the incoming alert (carrying `previous_phase` from the superseded alert), and `incident_removed` is suppressed. This correctly models a revision chain (NEW → UPDATE) across poll boundaries without spurious removal events.
+For any source that publishes `<references>`, an `incident_removed` event is **not** fired when a disappearing alert's CAP `<identifier>` appears in any incoming alert's `references` list. In that case, `incident_updated` is fired for the incoming alert, and `incident_removed` is suppressed. This correctly models a revision chain (NEW → UPDATE) across poll boundaries without spurious removal events.
 
 The CAP `<identifier>` used for this lookup is distinct from `incident_id` (the bilingual lifecycle hash). When a revision shifts the bilingual key inputs (e.g. the alert polygon expands), the UPDATE gets a new `incident_id`; the `<references>` link is the signal that connects it back to the previous poll's alert.
 
