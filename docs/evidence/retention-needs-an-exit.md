@@ -25,17 +25,19 @@ and the provider docstrings:
 
 | Source | Publishes `expires` | Terminal vocabulary | Termination lookup | How an absent alert ends |
 | :-- | :-- | :-- | :-- | :-- |
-| NWS | yes, 0 of 629 messages missing (#122) | CAP `msgType=Cancel` via the lookup | yes, `discovers_terminations=True` (nws_conventions.py:290) | at `expires`, or in the cycle the cancel lookup returns it |
+| NWS | yes, 0 of 629 messages missing (#122) | CAP `msgType=Cancel` via the lookup | yes, `discovers_terminations=True` (nws_conventions.py:318) | at `expires`, or in the cycle the cancel lookup returns it |
 | ECCC | yes, 0 of 144 blocks missing (#122) | `ended`, `cancelled`, `transitioned_out` (eccc_conventions.py:32) | no | at `expires`, or on a terminal `Alert_Location_Status` |
-| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (meteoalarm_conventions.py:734) | no | at `expires` |
+| MeteoAlarm | yes, 0 of 11,384 blocks missing (#122) | none declared (meteoalarm_conventions.py:743) | no | on absence (absence-ends branch, #468); Finland's FMI row at `expires` (#496) |
 | WMO | 20 of 510 blocks missing, 100% on Macao and Curaçao (#122) | none (wmo_conventions.py:32) | no | at `expires` when published, otherwise on absence (last branch) |
 | GDACS | never (providers/gdacs.py:29) | none (gdacs_conventions.py:46) | no | on absence (last branch) |
-| BBK / NINA | DWD relay yes, MoWaS none (providers/bbk.py:38) | none (bbk_conventions.py:134) | no | DWD at `expires`, MoWaS on absence (last branch), which the provider brings forward when the document 302s into `archive/` (providers/bbk.py:45) |
-| Australian states | blanked, feed value is a regeneration TTL (providers/au.py:29) | none (au_conventions.py:134) | no | on absence (last branch) |
+| BBK / NINA | DWD relay yes, MoWaS none (providers/bbk.py:38) | none (bbk_conventions.py:134) | no | DWD at `expires`, MoWaS on absence (last branch), which the provider brings forward when the document 302s into `archive/` (providers/bbk.py:52) |
+| Australian states | blanked, feed value is a regeneration TTL (providers/au.py:29) | none (au_conventions.py:136) | no | on absence (last branch) |
 | GeoSphere Austria | yes, the warning's `end` (providers/geosphere.py:245) | none (geosphere_conventions.py:40) | no | at `expires` |
 | U.S. Tsunami Warning Centers | yes, 1 to 2.5 h out (providers/twc.py:35) | `cancelled` (twc_conventions.py:27) | no | at `expires`, or on a `Tsunami Cancellation` bulletin |
 
-No row sets `absence_policy=ABSENCE_ENDS` (default at conventions.py:281).
+The MeteoAlarm and MeteoFrance rows set `absence_policy=ABSENCE_ENDS`
+(meteoalarm_conventions.py:748, 761) since #468. Every other row, FMI's
+included, takes the default (conventions.py:318).
 
 | WMO authority (#122 sample) | `<info>` blocks | No `<expires>` |
 | :-- | --: | --: |
@@ -58,8 +60,9 @@ neither. Before #122 an expiry-less WMO alert on Macao or Curaçao would have
 stayed stale until Home Assistant restarted. The last branch terminates it on
 absence instead, and the rule reads the source's capabilities from the
 convention table rather than naming the senders. The three sources whose
-incidents genuinely end by withdrawal reach the same branch, so the declared
-absence-ends branch stays unused.
+incidents genuinely end by withdrawal reach the same branch. The declared
+absence-ends branch is used by MeteoAlarm alone (#468), whose feeds withdraw a
+cancelled warning without listing the Cancel.
 
 ## Caveats
 

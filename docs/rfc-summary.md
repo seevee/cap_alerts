@@ -44,7 +44,8 @@ domain only on one of three named triggers (§5). State is the normalized
 severity, three lifecycle events share one payload (§2.3), and geometry is
 fetched on demand through a handle (§2.4). Absence is not termination: an
 incident missing from the feed but still inside its published expiry is kept
-and marked stale (§2.5). Entities inherit the recorder, the trigger editor and
+and marked stale, unless the source declares that withdrawal ends it, as
+MeteoAlarm's feeds do (§2.5). Entities inherit the recorder, the trigger editor and
 the card ecosystem. The cost is batched registry churn, plus two records core
 keeps of every removed entity (§2.5). The alternatives are an `incident` domain
 from the start, a static entity pool and a dedicated registry, and the contract

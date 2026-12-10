@@ -828,6 +828,7 @@ page.
 | `warnings[].alert.status` | `status` (warnings the status rule refuses are skipped) |
 | `warnings[].alert.msgType` | `msg_type` |
 | `warnings[].alert.scope` | `scope` |
+| `warnings[].alert.references` | `references` (identifiers only); how an Update supersedes its predecessor, which under the row's `ABSENCE_ENDS` would otherwise end as a cancel |
 | `alert.info[].language` | `language` (primary), `language_alt` (alt block) |
 | `alert.info[].event` | `event` |
 | `alert.info[].category[0]` | `category` |
@@ -1565,6 +1566,8 @@ The flow used to check syntax and stop there. `OHZ999` matches `_ZONE_RE` and do
 | MeteoAlarm | the country feed is not a 404 | one request |
 | WMO | the mirror serves `…/{source_id}/rss.xml`, else the registry resolves the source and its feed answers (`cannot_connect` for an outage, `unknown_wmo_source` only when the registry has no record) | three requests since the mirror's retirement (mirror 404, registry, feed); one for the two sources it still serves |
 | GDACS | nothing; the scope is the planet | none |
+| BBK | the district's `dashboard/{ars}.json` is not a 404 (`unknown_bbk_region`) | one request |
+| AU | nothing; the state is a closed dropdown | none |
 | GeoSphere | `getWarningsForCoords` 404s outside Austria (`geosphere_outside_austria`) | one request, the same one a poll makes |
 | TWC | nothing; the region is a closed dropdown and its slots are fixed | none |
 
@@ -1766,7 +1769,7 @@ The integration implements the `IncidentEntity` contract from `rfc.md` §2.1 to 
 
 Every alert entity exposes `icon: mdi:…` derived from the event type. `icons.py` holds the shared hazard vocabularies — `INTERNATIONAL_EVENT_SUBSTRINGS`, the EUMETNET taxonomy, and `COMMON_EVENT_SUBSTRINGS`, every source's last resort — and `icon_for` asks the source first: a row's `icon` hook (`providers/<name>_conventions.py`) gets the alert and its lowercased classification event, returns an icon or `None`, and `None` falls through to the common sweep. Unknown events fall back to `mdi:alert`. Severity still drives entity state; the icon indicates hazard.
 
-The hook runs *before* the empty-event check, so a source that classifies on a coded parameter can answer with no event text; a source whose classifier reads text declines an empty event itself. NWS matches full event names, GDACS its fixed hazard names, BBK the DWD `GROUP` code then civil-protection headline needles, AU needles over the event and `IncidentType`; WMO, BBK and MeteoAlarm consult the international vocabulary from inside their hooks ahead of the common sweep. MeteoAlarm classifies on its `awareness_type` code first, and only falls through to text when the code is absent or unrecognized: event text is free-form CAP prose, so it classifies nothing on the 30-odd non-English member services, while the code is the EUMETNET hazard key and is REQUIRED on every MeteoAlarm alert. That table is pinned to MeteoAlarm CAP Profile v2.0 §2.2.17, which is why it has no entry 11 (the profile skips it).
+The hook runs *before* the empty-event check, so a source that classifies on a coded parameter can answer with no event text; a source whose classifier reads text declines an empty event itself. NWS matches full event names, GDACS its fixed hazard names, BBK the DWD `GROUP` code then civil-protection headline needles, AU needles over the event and `IncidentType`, GeoSphere its `warntypid` code; WMO, BBK and MeteoAlarm consult the international vocabulary from inside their hooks ahead of the common sweep. MeteoAlarm classifies on its `awareness_type` code first, and only falls through to text when the code is absent or unrecognized: event text is free-form CAP prose, so it classifies nothing on the 30-odd non-English member services, while the code is the EUMETNET hazard key and is REQUIRED on every MeteoAlarm alert. That table is pinned to MeteoAlarm CAP Profile v2.0 §2.2.17, which is why it has no entry 11 (the profile skips it).
 
 ### Platform version
 
@@ -1814,7 +1817,9 @@ Cancel (median 567 s later), and 3,519 uncancelled ones all left after their
 `expires`. None left early and none came back. The FMI row keeps the retain
 policy, because its episode merge hands a finished run's id to the next run of
 the same warning, and the next run's own id would end as a cancel before it
-starts.
+starts (#496). MeteoFrance shares the merge but keeps `ABSENCE_ENDS`: it has a
+second run only when an episode skips a forecast day, which no sample has
+shown, so the same false cancel stays possible there but unobserved.
 
 A MeteoFrance warning lifted early via a green marker still never reaches the
 store as a signal: the `keep` hook drops the marker (see
@@ -1889,7 +1894,7 @@ Consumers fetch polygons out-of-band:
 - REST, per entry: `GET /api/cap_alerts/geometry/entry/{entry_id}` → one
   `FeatureCollection` holding every live alert shape of that entry
 
-Both require HA auth. The coordinator purges refs for expired/cancelled alerts
+All three require HA auth. The coordinator purges refs for expired/cancelled alerts
 in the same cycle that drops the entity — the store reflects live state. The old
 `CONF_INCLUDE_GEOMETRY` option is gone; its recorder-ceiling footgun no longer
 exists because geometry never touches attributes.

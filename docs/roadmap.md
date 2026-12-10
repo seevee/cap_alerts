@@ -234,8 +234,9 @@ streaming-off repair stays, since the thin index is the reason it exists).
 The ECCC feed guard (`eccc.py::_download_feed`) is all-or-nothing: a body that
 doesn't arrive complete (non-empty, ending in `</feed>`) is discarded and the
 poll fails. This is deliberately **fail-closed**: `AlertStore.process` keeps a
-tracked alert *absent* from a poll only until its published expiry, and ends
-one with no expiry on absence (*Absence handling* in `architecture.md`) — so
+tracked alert *absent* from a poll only until its published expiry, ends one
+with no expiry on absence when nothing else can end it, and ends a MeteoAlarm
+warning on absence outright (*Absence handling* in `architecture.md`) — so
 salvaging a truncated feed would mark live alerts stale and fire false
 `incident_removed` events for the expiry-less ones, i.e. a false "all-clear,"
 the worst failure mode for a weather-alert system. Discarding

@@ -66,8 +66,10 @@ and NWS
 to the endpoint it serves active alerts from. The model is built around that:
 an alert missing from one poll is kept and marked `stale` until its published
 expiry, not dropped. One that publishes no expiry ends when the feed stops
-listing it, unless the source has another way to say it ended. Either way it
-can't show an alert the feed never carried.
+listing it, unless the source has another way to say it ended. MeteoAlarm is
+the exception: its feeds withdraw a cancelled warning without listing the
+Cancel, so withdrawal ends a warning there, Finland's excepted (see
+[Events](#events)). Either way it can't show an alert the feed never carried.
 
 Latency is the poll interval, 5 minutes by default, plus the feed's own delay
 behind the issuing office. ECCC streaming is the one path that is not polled.

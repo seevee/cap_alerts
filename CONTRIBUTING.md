@@ -93,7 +93,7 @@ wait on it.
 
 - **Fixes go out as patches on the stable branch.** A fix to feed handling or
   the alert lifecycle merges to `main`, is cherry-picked to the current
-  maintenance branch (`release/v0.9.x` once 0.9.0 is out), and ships as the
+  maintenance branch (`release/v0.9.x` today), and ships as the
   next patch. It does not wait for the next minor. While a minor is in its rc
   soak, the fix is held off `main` until the GA tag and ships as the first
   patch after it, unless the bug is a regression in that rc.

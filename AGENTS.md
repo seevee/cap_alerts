@@ -87,7 +87,7 @@ custom_components/cap_alerts/
   triggers.yaml     # the editor's description of each trigger (incident target, one select field); names and the select's options live under `triggers` and `selector` in strings.json
   icons.json        # the editor's icon for each trigger row (#394); entity icons stay in icons.py, they depend on the event type
   model.py          # CAPAlert dataclass + to_attributes()
-  conventions.py    # the convention *mechanism*: what a row may declare (SourceConventions: marine prefixes, terminal tokens, severity/identity/keep/icon hooks, language + country resolution, explode/merge pipeline stages), shared timestamp + episode_id helpers, and the rows in force (register_source / conventions_for); no provider named here
+  conventions.py    # the convention *mechanism*: what a row may declare (SourceConventions: marine prefixes, terminal tokens, severity/identity/keep/icon hooks, language + country resolution, explode/merge pipeline stages, absence policy, expires grace + grace exemption), shared timestamp, episode_id + retirement_time helpers, and the rows in force (register_source / conventions_for); no provider named here
   normalize.py      # shared normalization: severity, phase, state truncation
   schema.py         # the schema library under one name: probatio, imported under the name `vol`
   payload.py        # attribute-payload budget: measures what the recorder measures, trims long-form text then redundant keys in priority order (#150)
