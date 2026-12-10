@@ -276,6 +276,89 @@ The response carries an `ETag`. Send it back as `If-None-Match` and an
 unchanged entry answers 304 with no body. 404 for an entry that is unknown,
 not ours, or not loaded. The URL never redirects.
 
+Two features of a real response, `Content-Type: application/geo+json`, from an
+Australian (NSW) entry on 2026-12-10: a grass fire published as a point and a
+vehicle fire published as a polygon, each whole. Neither carries `onset` or
+`expires`, since these two alerts have none; where an alert does, both are ISO
+8601 strings. An entry whose source publishes no shapes, such as MeteoAlarm
+Slovakia, answers with an empty `features` list rather than 404.
+
+```json
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "2e4859cee8bb",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [149.83168, -29.4722399999999]
+      },
+      "properties": {
+        "FuelType": "Forest",
+        "Location": "Moree Plains",
+        "FireDangerClass": "1",
+        "Status": "Being controlled",
+        "Fireground": "0 ha",
+        "ControlAuthority": "Fire and Rescue NSW",
+        "AlertLevel": "Advice",
+        "CouncilArea": "Moree Plains",
+        "IncidentName": "Alice St, Moree",
+        "IncidentType": "Grass Fire",
+        "IncidentFullType": "Grass",
+        "IsFire": "Yes",
+        "provider": "au",
+        "event": "Grass Fire",
+        "headline": "Alice St, Moree",
+        "severity": "Moderate",
+        "severity_normalized": "moderate",
+        "entity_id": "sensor.alerts_cap_alerts_au_cap_alert_grass_fire_23280eae"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "3900e2dbed93",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [146.632528477, -35.846928251],
+            [146.635390492, -35.84445837],
+            [146.63538383, -35.8444536119999],
+            [146.63693048, -35.844072898],
+            [146.637620524, -35.8442870489999],
+            [146.636192848, -35.847451733],
+            [146.633789591, -35.8481655699999],
+            [146.63326611, -35.8481893649999],
+            [146.632528477, -35.846928251]
+          ]
+        ]
+      },
+      "properties": {
+        "FuelType": "Forest",
+        "Location": "Greater Hume",
+        "FireDangerClass": "1",
+        "Status": "Under control",
+        "Fireground": "11 ha",
+        "ControlAuthority": "Rural Fire Service",
+        "AlertLevel": "Not Applicable",
+        "CouncilArea": "Greater Hume",
+        "IncidentName": "HOWLONG-GOOMBARGANA RD, BROCKLESBY",
+        "IncidentType": "Vehicle/Equipment Fire",
+        "IncidentFullType": "FarmMachineryFire",
+        "IsFire": "Yes",
+        "provider": "au",
+        "event": "Other Non-Urgent Alerts",
+        "headline": "HOWLONG-GOOMBARGANA RD, BROCKLESBY",
+        "severity": "Minor",
+        "severity_normalized": "minor",
+        "entity_id": "sensor.alerts_cap_alerts_au_cap_alert_other_non_urgent_alerts_fadceb2e"
+      }
+    }
+  ]
+}
+```
+
 Refs are shaped `{entry_id}:{provider}:{alert_id}:{shape_hash}` — namespaced
 by config entry because the geometry store is a process-wide singleton, so two
 entries on the same provider would otherwise mint colliding refs. Treat the
