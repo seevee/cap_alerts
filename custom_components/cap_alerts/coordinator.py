@@ -48,6 +48,7 @@ from .providers import (
     AlertProvider,
     ProviderError,
     PushIngest,
+    RestorableProvider,
     ScopeUnresolvedError,
     StreamingProvider,
 )
@@ -541,6 +542,10 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
         first cycle and the out-of-scope alerts are removed rather than
         stranded.
 
+        A provider that keeps memory between polls gets back what it exported
+        at the last save (issue #496), here for the same reason: its first
+        fetch must mint the ids the restored records carry.
+
         Fires nothing, and safe to repeat: a failed first refresh makes HA
         retry setup, which builds a new coordinator and calls this again.
         """
@@ -551,6 +556,14 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
             return
         self._scope_key = loaded.scope_key
         self._store.restore(loaded.records, confirmed_at=loaded.confirmed_at)
+        if loaded.provider_state and isinstance(self._provider, RestorableProvider):
+            self._provider.restore_state(loaded.provider_state)
+
+    def _provider_state(self) -> dict[str, Any] | None:
+        """What the provider wants kept across a restart, if it keeps anything."""
+        if isinstance(self._provider, RestorableProvider):
+            return self._provider.export_state()
+        return None
 
     async def async_save_restore_state(self) -> None:
         """Write the live set now, for unload and HA stop.
@@ -565,6 +578,7 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
             _records(self.data),
             scope_key=self._scope_key,
             confirmed_at=self._last_reconciled_at.isoformat(),
+            provider_state=self._provider_state(),
         )
 
     @property
@@ -992,6 +1006,7 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
                     _records(active),
                     scope_key=self._scope_key,
                     confirmed_at=now.isoformat(),
+                    provider_state=self._provider_state(),
                 )
         return active
 

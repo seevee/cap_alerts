@@ -9,6 +9,8 @@ triggers (issue #280) rank below every threshold, and the absence rule
 This module keeps the few fields those two consumers read, per live alert, in
 a ``Store`` file per entry: ``store.RECORD_FIELDS``, keyed by alert id, with
 the scope key and the time of the last confirming reconciliation beside them.
+A provider that keeps memory between polls has it saved in the same file
+(``provider_state``, issue #496); it is the provider's own and is not read here.
 Not the content. Headline, description and geometry are refilled by the first
 fetch, and persisting them is what RFC §2.5 argues against (#281, #289).
 Stock ``RestoreEntity`` is not used because core keeps a removed entity's
@@ -24,7 +26,8 @@ creates the file at all.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -62,6 +65,8 @@ class RestoredSet:
     # ISO 8601 of the reconciliation that last confirmed the set: a lower bound
     # on when each alert was last known live.
     confirmed_at: str
+    # What the provider exported at that save, empty when it keeps nothing.
+    provider_state: dict[str, Any] = field(default_factory=dict)
 
 
 class AlertRestoreStore:
@@ -95,10 +100,14 @@ class AlertRestoreStore:
                 str(alert_id): {str(k): str(v) for k, v in record.items()}
                 for alert_id, record in raw["alerts"].items()
             }
+            provider_state = raw.get("provider_state")
             restored = RestoredSet(
                 records=records,
                 scope_key=raw.get("scope_key"),
                 confirmed_at=str(raw["confirmed_at"]),
+                provider_state=(
+                    dict(provider_state) if isinstance(provider_state, dict) else {}
+                ),
             )
         except _LOAD_ERRORS as err:
             _LOGGER.warning(
@@ -112,22 +121,33 @@ class AlertRestoreStore:
 
     @callback
     def async_save_if_changed(
-        self, records: Records, *, scope_key: str | None, confirmed_at: str
+        self,
+        records: Records,
+        *,
+        scope_key: str | None,
+        confirmed_at: str,
+        provider_state: Mapping[str, Any] | None = None,
     ) -> bool:
         """Schedule a delayed write if the records moved; return whether they did.
 
         Only the records are compared. A fresh ``confirmed_at`` alone is not a
-        reason to write; unload and shutdown refresh it via ``async_save_now``.
+        reason to write, and neither is the provider's state; unload and
+        shutdown refresh both via ``async_save_now``.
         """
         if records == (self._saved or {}):
             return False
-        data = _document(records, scope_key, confirmed_at)
+        data = _document(records, scope_key, confirmed_at, provider_state)
         self._store.async_delay_save(lambda: data, RESTORE_SAVE_DELAY)
         self._remember(records)
         return True
 
     async def async_save_now(
-        self, records: Records, *, scope_key: str | None, confirmed_at: str
+        self,
+        records: Records,
+        *,
+        scope_key: str | None,
+        confirmed_at: str,
+        provider_state: Mapping[str, Any] | None = None,
     ) -> None:
         """Write immediately, for unload and HA stop, so ``confirmed_at`` is fresh.
 
@@ -136,7 +156,9 @@ class AlertRestoreStore:
         """
         if not records and self._saved is None and not self._exists:
             return
-        await self._store.async_save(_document(records, scope_key, confirmed_at))
+        await self._store.async_save(
+            _document(records, scope_key, confirmed_at, provider_state)
+        )
         self._remember(records)
 
     async def async_remove(self) -> None:
@@ -152,6 +174,18 @@ class AlertRestoreStore:
 
 
 def _document(
-    records: Records, scope_key: str | None, confirmed_at: str
+    records: Records,
+    scope_key: str | None,
+    confirmed_at: str,
+    provider_state: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    return {"scope_key": scope_key, "confirmed_at": confirmed_at, "alerts": records}
+    document: dict[str, Any] = {
+        "scope_key": scope_key,
+        "confirmed_at": confirmed_at,
+        "alerts": records,
+    }
+    # Left out when empty, so the file of a provider that keeps nothing is
+    # what it was before the key existed.
+    if provider_state:
+        document["provider_state"] = dict(provider_state)
+    return document

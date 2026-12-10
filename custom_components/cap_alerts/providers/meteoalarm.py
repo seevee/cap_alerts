@@ -865,8 +865,29 @@ class MeteoAlarmProvider:
     def __init__(self) -> None:
         # One instance serves one entry for as long as it is loaded, so this
         # is the memory an episode merge keeps a run's id in from one poll to
-        # the next (#496).
+        # the next (#496). Across a restart it travels in the entry's restore
+        # file, through the two methods below.
         self._episode_claims = EpisodeClaims()
+
+    def export_state(self) -> dict[str, Any]:
+        """The episode claims, for the restore file (``RestorableProvider``)."""
+        claims = self._episode_claims.export()
+        return {"episode_claims": claims} if claims else {}
+
+    def restore_state(self, state: Mapping[str, Any]) -> None:
+        """Take the episode claims back from the restore file.
+
+        A state that cannot be read is dropped with a warning: the merge then
+        mints as on a first poll, which costs one changed id per run that had
+        a finished run ahead of it.
+        """
+        claims = state.get("episode_claims")
+        if not claims:
+            return
+        try:
+            self._episode_claims.load(claims)
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("MeteoAlarm: discarding unreadable episode claims: %r", err)
 
     @property
     def name(self) -> str:

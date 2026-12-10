@@ -438,6 +438,49 @@ async def test_a_scope_key_mismatch_suspends_retention_on_the_first_cycle(
 
 
 @pytest.mark.asyncio
+async def test_a_restorable_provider_gets_its_state_back_before_the_first_fetch(
+    hass, aioclient_mock, enable_custom_integrations, hass_storage, monkeypatch
+):
+    # Issue #496. The provider's state is written with the set and at unload,
+    # and handed back before the next run's first fetch, which has to mint
+    # the ids the restored records carry.
+    from custom_components.cap_alerts.providers.eccc import ECCCProvider
+
+    exported = {"memory": 1}
+    restored: list[tuple[dict[str, Any], int]] = []
+    monkeypatch.setattr(
+        ECCCProvider, "export_state", lambda self: dict(exported), raising=False
+    )
+    monkeypatch.setattr(
+        ECCCProvider,
+        "restore_state",
+        lambda self, state: restored.append((dict(state), aioclient_mock.call_count)),
+        raising=False,
+    )
+
+    entry, _ = await _setup_with_saved_alert(hass, aioclient_mock)
+    assert hass_storage[_key(entry)]["data"]["provider_state"] == {"memory": 1}
+    assert restored == [], "nothing was saved before the first run"
+
+    exported["memory"] = 2
+    fetches_before = aioclient_mock.call_count
+    await _restart(hass, entry)
+
+    # The unload wrote the newer state, and the new run got it back first.
+    assert restored == [({"memory": 2}, fetches_before)]
+    assert aioclient_mock.call_count > fetches_before
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_keeps_nothing_saves_no_state(
+    hass, aioclient_mock, enable_custom_integrations, hass_storage
+):
+    entry, _ = await _setup_with_saved_alert(hass, aioclient_mock)
+    await _unload(hass, entry)
+    assert "provider_state" not in hass_storage[_key(entry)]["data"]
+
+
+@pytest.mark.asyncio
 async def test_a_coordinator_without_a_restore_store_persists_nothing():
     """The constructor default, which every directly built coordinator gets."""
     coordinator = object.__new__(AlertsDataUpdateCoordinator)

@@ -198,6 +198,54 @@ async def test_a_saved_file_loads_back(hass, hass_storage):
 
 
 @pytest.mark.asyncio
+async def test_a_providers_state_is_saved_beside_the_records(hass, hass_storage):
+    # Issue #496: the provider's own memory rides in the same file, opaque.
+    records = {"a": _record()}
+    state = {"episode_claims": {"begun_at": "t0", "claims": []}}
+    store = AlertRestoreStore(hass, "entry1")
+
+    store.async_save_if_changed(
+        records, scope_key="s", confirmed_at="t1", provider_state=state
+    )
+    await _flush(hass)
+    assert hass_storage[KEY]["data"]["provider_state"] == state
+
+    await store.async_save_now(
+        records, scope_key="s", confirmed_at="t2", provider_state={"x": 1}
+    )
+    loaded = await AlertRestoreStore(hass, "entry1").async_load()
+    assert loaded is not None
+    assert loaded.provider_state == {"x": 1}
+    assert loaded.records == records
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [None, {}])
+async def test_no_provider_state_leaves_the_file_as_it_was(hass, hass_storage, state):
+    await AlertRestoreStore(hass, "entry1").async_save_now(
+        {"a": _record()}, scope_key="s", confirmed_at="t1", provider_state=state
+    )
+    assert set(hass_storage[KEY]["data"]) == {"scope_key", "confirmed_at", "alerts"}
+
+    loaded = await AlertRestoreStore(hass, "entry1").async_load()
+    assert loaded is not None
+    assert loaded.provider_state == {}
+
+
+@pytest.mark.asyncio
+async def test_a_provider_state_of_the_wrong_shape_loads_as_none(hass, hass_storage):
+    await AlertRestoreStore(hass, "entry1").async_save_now(
+        {"a": _record()}, scope_key="s", confirmed_at="t1"
+    )
+    hass_storage[KEY]["data"]["provider_state"] = ["not", "a", "mapping"]
+
+    loaded = await AlertRestoreStore(hass, "entry1").async_load()
+    assert loaded is not None
+    assert loaded.provider_state == {}
+    assert set(loaded.records) == {"a"}
+
+
+@pytest.mark.asyncio
 async def test_loading_marks_the_set_as_saved(hass, hass_storage):
     """The same set after a load is not a change, so a restart costs no write."""
     records = {"a": _record()}

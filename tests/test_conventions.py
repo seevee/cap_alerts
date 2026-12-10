@@ -1,5 +1,6 @@
 """Convention table resolution and predicates (issue #82)."""
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -167,6 +168,70 @@ def test_episode_claim_outlives_its_window_by_one_poll():
     claims.begin(hour[5])
     claims.begin(hour[5])
     assert claims.held(key) == []
+
+
+def _claims_with_two(hour: list[datetime]) -> EpisodeClaims:
+    claims = EpisodeClaims()
+    claims.begin(hour[1])
+    claims.add(("sender", "1", "FI809"), EpisodeClaim("earlier", hour[0], hour[2]))
+    claims.add(("sender", "1", "FI809"), EpisodeClaim("later", hour[3], hour[5]))
+    claims.add(("sender", "2", ""), EpisodeClaim("other", hour[0], hour[5]))
+    return claims
+
+
+def test_episode_claims_round_trip():
+    # What a restart carries over: the same claims under the same keys, in
+    # plain JSON values, and nothing at all when nothing is remembered.
+    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    assert EpisodeClaims().export() == {}
+
+    exported = _claims_with_two(hour).export()
+    restored = EpisodeClaims()
+    restored.load(json.loads(json.dumps(exported)))
+
+    assert restored.export() == exported
+    assert restored.held(("sender", "1", "FI809")) == [
+        EpisodeClaim("earlier", hour[0], hour[2]),
+        EpisodeClaim("later", hour[3], hour[5]),
+    ]
+    assert [c.id for c in restored.held(("sender", "2", ""))] == ["other"]
+
+
+def test_restored_claims_age_from_the_saved_poll():
+    # The poll time is saved with the claims, so a restart does not reset the
+    # clock: a claim that closed during the downtime is held for the first
+    # poll, the one in which the store ends the alert it restored, and gone
+    # at the second.
+    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    key = ("sender", "1", "FI809")
+    restored = EpisodeClaims()
+    restored.load(_claims_with_two(hour).export())  # saved at hour 1
+
+    restored.begin(hour[4])
+    assert [c.id for c in restored.held(key)] == ["earlier", "later"]
+    restored.begin(hour[4])
+    assert [c.id for c in restored.held(key)] == ["later"]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {},
+        {"begun_at": "2026-08-06T01:00:00+00:00"},
+        {"begun_at": "not a time", "claims": []},
+        {"begun_at": "2026-08-06T01:00:00", "claims": []},
+        {"begun_at": "2026-08-06T01:00:00+00:00", "claims": [{"key": ["a", "b"]}]},
+        {"begun_at": "2026-08-06T01:00:00+00:00", "claims": 7},
+    ],
+)
+def test_unreadable_claims_load_nothing(state):
+    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    claims = _claims_with_two(hour)
+    before = claims.export()
+    with pytest.raises((KeyError, TypeError, ValueError)):
+        claims.load(state)
+    # All or none: what was remembered is still there.
+    assert claims.export() == before
 
 
 # ---------------------------------------------------------------------------

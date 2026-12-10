@@ -87,12 +87,12 @@ custom_components/cap_alerts/
   triggers.yaml     # the editor's description of each trigger (incident target, one select field); names and the select's options live under `triggers` and `selector` in strings.json
   icons.json        # the editor's icon for each trigger row (#394); entity icons stay in icons.py, they depend on the event type
   model.py          # CAPAlert dataclass + to_attributes()
-  conventions.py    # the convention *mechanism*: what a row may declare (SourceConventions: marine prefixes, terminal tokens, severity/identity/keep/icon hooks, language + country resolution, explode/merge pipeline stages, absence policy, expires grace + grace exemption), shared timestamp, episode_id + retirement_time helpers, the ids an episode merge handed out on earlier polls (EpisodeClaims, #496), and the rows in force (register_source / conventions_for); no provider named here
+  conventions.py    # the convention *mechanism*: what a row may declare (SourceConventions: marine prefixes, terminal tokens, severity/identity/keep/icon hooks, language + country resolution, explode/merge pipeline stages, absence policy, expires grace + grace exemption), shared timestamp, episode_id + retirement_time helpers, the ids an episode merge handed out on earlier polls (EpisodeClaims, #496, with export/load for the restart), and the rows in force (register_source / conventions_for); no provider named here
   normalize.py      # shared normalization: severity, phase, state truncation
   schema.py         # the schema library under one name: probatio, imported under the name `vol`
   payload.py        # attribute-payload budget: measures what the recorder measures, trims long-form text then redundant keys in priority order (#150)
   store.py          # alert store: inter-poll diffing, transition detection, event firing (incl. removal_reason) through a fire callable; no hass. Also the restart record codec (RECORD_FIELDS, record_from_alert / alert_from_record) and `restore()`, which seeds a saved record per live alert so the first reconciliation runs the steady-state rules on it (#350)
-  restore.py        # AlertRestoreStore: one `.storage/cap_alerts.<entry_id>` file per entry holding each live alert's lifecycle fields (not content), written on set change + at unload/stop, removed with the entry (#350)
+  restore.py        # AlertRestoreStore: one `.storage/cap_alerts.<entry_id>` file per entry holding each live alert's lifecycle fields (not content), written on set change + at unload/stop, removed with the entry (#350); a RestorableProvider's exported state rides in the same file (#496)
   icons.py          # event-type → mdi dispatch: the row's icon hook first, then the shared international + common hazard vocabularies
   geometry_store.py # in-memory LRU cache of full GeoJSON polygons, keyed by geometry_ref (RFC §2.4); never persisted
   issues.py         # repairs issues owed by an entry's config (#163): ECCC streaming off / feed source pinned to the retiring NAAD host; issue-registry only, no repairs import
@@ -100,7 +100,7 @@ custom_components/cap_alerts/
   views.py          # GET /api/cap_alerts/geometry/{ref} → FeatureCollection; GET /api/cap_alerts/geometry/entry/{entry_id} → every live shape of one entry as one FeatureCollection (#489): feature id = alert id, properties carry the source's single-valued parameters flat, so a map can match the source's own color scheme, body built once per distinct set and kept, ETag + 304, never a redirect
   websocket.py      # cap_alerts/geometry WS command, same payload as the REST view
   providers/
-    __init__.py           # AlertProvider protocol (fetch + scope validation + declared conventions), ProviderError, the StreamingProvider / PushIngest / IngestHost protocols, PROVIDER_IDS + get_provider() factory
+    __init__.py           # AlertProvider protocol (fetch + scope validation + declared conventions), ProviderError, the StreamingProvider / PushIngest / IngestHost protocols, the RestorableProvider protocol (memory a provider wants across a restart, #496), PROVIDER_IDS + get_provider() factory
     cap.py                # shared, provider-neutral CAP 1.2 parsing: XML (parse_cap_alert) and JSON (cap_doc_from_json) into CAPDoc/CAPInfoDoc, resolve_chain_leaves, language-block selection (select_info)
     cap_content_cache.py  # LRU cache for fetched bodies: CAP XML, CAP JSON, GeoJSON (shared: eccc, wmo, gdacs, bbk)
     revalidate.py         # conditional GET for index feeds (#304): per-URL ETag / Last-Modified validators, body replay on 304 (wmo + twc today; AU next)
