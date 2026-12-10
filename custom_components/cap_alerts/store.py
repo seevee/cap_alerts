@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,8 @@ from .const import (
 )
 from .conventions import ABSENCE_RETAIN, conventions_for
 from .model import CAPAlert
+
+_LOGGER = logging.getLogger(__name__)
 
 # Fields whose changes automations typically care about. Anything outside
 # this allowlist (normalized timestamps, parameters dict, geometry, etc.)
@@ -158,6 +161,14 @@ class AlertStore:
         # lineage going live again) pops the referenced identifiers back out,
         # so a later, genuine ending of the same lineage is not swallowed too.
         self._tombstoned_identifiers: dict[str, datetime] = {}
+        # id → when the store ended it because the source stopped listing it
+        # before its ``expires``. If the same id is then listed live again,
+        # the source had dropped a live alert and the ending was a false
+        # all-clear, which nothing else would show: the revival is an ordinary
+        # first sighting. Kept only to log that case, at info so a source whose
+        # feed blinks (the Australian states) does not fill the log at the
+        # default level; aged out with the tombstones. Scope changes and supersession are not recorded here.
+        self._ended_on_absence: dict[str, datetime] = {}
         # Alert ids this entry had entities for before the boot, not yet seen by
         # a reconciliation (issue #250), mapped to the event name the registry
         # recorded for each. The store is in-memory, so after a restart
@@ -260,6 +271,11 @@ class AlertStore:
             for identifier, seen in self._tombstoned_identifiers.items()
             if seen > tombstone_cutoff
         }
+        self._ended_on_absence = {
+            alert_id: ended
+            for alert_id, ended in self._ended_on_absence.items()
+            if ended > tombstone_cutoff
+        }
 
         # Build a lookup of previous-poll alerts by CAP <identifier> so that
         # cross-revision supersession can be detected via alert.references.
@@ -318,6 +334,19 @@ class AlertStore:
                 self._tombstones.pop(alert_id, None)
                 for ref_id in alert.references or ():
                     self._tombstoned_identifiers.pop(ref_id, None)
+                ended_at = self._ended_on_absence.pop(alert_id, None)
+                if ended_at is not None:
+                    _LOGGER.info(
+                        "%s entry %s: alert %s (%s) is listed again %d min after "
+                        "it left the feed and was ended as cancelled; the "
+                        "source dropped a live alert, and it returns as a new "
+                        "incident",
+                        self._provider,
+                        self._entry_id,
+                        alert_id,
+                        alert.event,
+                        (now - ended_at).total_seconds() // 60,
+                    )
 
             if prev is None:
                 # Check for cross-poll supersession: this alert's <references>
@@ -456,6 +485,8 @@ class AlertStore:
             # as a first sighting that is already terminal.
             self._tombstone(alert_id, prev.identifier, now)
             inferred = _infer_terminal_phase(prev, now)
+            if inferred == "cancel" and not superseded and not scope_changed:
+                self._ended_on_absence[alert_id] = now
             terminal_alert = replace(
                 prev,
                 previous_phase=prev.phase,

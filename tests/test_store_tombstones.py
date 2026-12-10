@@ -221,3 +221,79 @@ def test_tombstones_are_pruned_once_the_record_stops_arriving(hass, alert_factor
     store.process([])
 
     assert store._tombstones == {}
+
+
+def _ends_on_absence():
+    from custom_components.cap_alerts import store as store_mod
+    from custom_components.cap_alerts.conventions import (
+        ABSENCE_ENDS,
+        SourceConventions,
+    )
+
+    return patch.object(
+        store_mod,
+        "conventions_for",
+        return_value=SourceConventions(absence_policy=ABSENCE_ENDS),
+    )
+
+
+def test_a_dropped_alert_that_returns_live_is_logged(hass, alert_factory, caplog):
+    """The false all-clear: ended on absence before expires, then listed again.
+
+    Nothing else shows it, the revival is an ordinary first sighting. On a
+    source that declares ABSENCE_ENDS (MeteoAlarm) this is the case the
+    declaration bets against.
+    """
+    from custom_components.cap_alerts.normalize import normalize_alerts
+
+    store = _store(hass, "meteoalarm")
+    live = normalize_alerts(
+        [alert_factory(id="a", event="Wind", expires="2099-01-01T00:00:00Z")]
+    )
+    store.process(live)
+    with _ends_on_absence():
+        store.process([])
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
+        store.process(live)
+
+    logged = [r for r in caplog.records if "is listed again" in r.getMessage()]
+    assert len(logged) == 1
+    assert logged[0].levelname == "INFO"
+    assert "alert a (Wind) is listed again" in logged[0].getMessage()
+    assert "meteoalarm entry" in logged[0].getMessage()
+    assert _events(hass) == ["incident_created", "incident_removed", "incident_created"]
+
+    # Listed again on the next poll: nothing new to report.
+    caplog.clear()
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
+        store.process(live)
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]
+
+
+def test_a_scope_change_return_is_not_logged(hass, alert_factory, caplog):
+    """Out of scope and back is the user moving, not the feed dropping anything."""
+    from custom_components.cap_alerts.normalize import normalize_alerts
+
+    store = _store(hass, "meteoalarm")
+    live = normalize_alerts([alert_factory(id="a", expires="2099-01-01T00:00:00Z")])
+    store.process(live)
+    store.process([], scope_changed=True)
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
+        store.process(live, scope_changed=True)
+
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]
+
+
+def test_a_return_after_an_announced_ending_is_not_logged(hass, alert_factory, caplog):
+    """The source said it ended, so a revival is the source's news, not our miss."""
+    from custom_components.cap_alerts.normalize import normalize_alerts
+
+    store = _store(hass, "eccc")
+    live = normalize_alerts([_eccc(alert_factory, id="a")])
+    ended = normalize_alerts([_eccc(alert_factory, id="a", lifecycle_status="ended")])
+    store.process(live)
+    store.process(ended)
+    with caplog.at_level("INFO", logger="custom_components.cap_alerts.store"):
+        store.process(live)
+
+    assert not [r for r in caplog.records if "is listed again" in r.getMessage()]
