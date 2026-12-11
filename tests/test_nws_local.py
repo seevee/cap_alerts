@@ -1794,3 +1794,130 @@ async def test_a_list_nws_would_not_take_shows_in_what_is_reported(
         "alerts_placed",
         "lock_records",
     }
+
+
+# -- The segments of one event (#463) --
+
+
+def _segment(tracking: int, square: int, text: str, ends: str) -> dict[str, Any]:
+    """One segment of event ``tracking``: its own record, zone, text and end,
+    and the event's VTEC, so it shares the event's ID with the others."""
+    record = _alert(tracking, [square])
+    properties = record["properties"]
+    properties["id"] += f".{square}"
+    properties["description"] = text
+    properties["ends"] = ends
+    return record
+
+
+@pytest.mark.parametrize("feed_order", ["here first", "here last"])
+async def test_an_event_in_segments_shows_the_text_written_for_the_position(
+    lattice, monkeypatch, feed_order
+):
+    """NWS writes one product in segments with their own zones, text and end.
+    The one for the position's zone supplies the content, whichever comes
+    last in the feed and however long another runs: another zone's text is
+    the wrong text. The other segment is kept in ``segments``, with its own
+    distance."""
+    here = _number(*_HOME)
+    parts = [
+        _segment(5, here, "5 to 10 inches.", "2099-01-01T06:00:00+00:00"),
+        _segment(5, here + 2, "2 to 4 inches.", "2099-01-01T14:00:00+00:00"),
+    ]
+    if feed_order == "here last":
+        parts.reverse()
+    provider = _provider(lattice)
+    alerts = await _poll(provider, _NWS(parts), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "5 to 10 inches."
+    assert alert.ends == "2099-01-01T06:00:00+00:00"
+    assert provider.placement == {alert.id: 0.0}
+    distances = {s["description"]: s.get("distance_km") for s in alert.segments}
+    assert distances["5 to 10 inches."] == 0.0
+    assert distances["2 to 4 inches."] > 0.0
+
+
+async def test_an_event_only_nearby_shows_its_nearest_segment(lattice, monkeypatch):
+    """With no segment at the position, the content is the one for the area
+    nearest it, and the alert is as far away as that segment is."""
+    here = _number(*_HOME)
+    parts = [
+        _segment(7, here + 2, "Far segment.", "2099-01-01T20:00:00+00:00"),
+        _segment(7, here + 1, "Near segment.", "2099-01-01T06:00:00+00:00"),
+    ]
+    provider = _provider(lattice)
+    alerts = await _poll(provider, _NWS(parts), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "Near segment."
+    distances = {s["description"]: s["distance_km"] for s in alert.segments}
+    assert 0.0 < distances["Near segment."] < distances["Far segment."]
+    assert provider.placement == {alert.id: distances["Near segment."]}
+
+
+@given(
+    squares=st.lists(
+        st.tuples(st.integers(-3, 3), st.integers(-2, 2)),
+        min_size=2,
+        max_size=5,
+        unique=True,
+    ),
+    ends=st.lists(st.integers(1, 23), min_size=5, max_size=5),
+    shuffle=st.randoms(use_true_random=False),
+)
+@settings(max_examples=60, deadline=None)
+async def test_the_alert_s_distance_is_its_content_segment_s(
+    lattice, squares, ends, shuffle
+):
+    """Whatever the layout and the feed order: the content comes from a
+    segment no farther than any other, the alert reports that segment's
+    distance, and every segment states its own."""
+    base = _number(*_HOME)
+    parts = [
+        _segment(
+            9,
+            base + north * 24 + east,
+            f"Segment {north},{east}.",
+            f"2099-01-01T{hour:02d}:00:00+00:00",
+        )
+        for (east, north), hour in zip(squares, ends, strict=False)
+    ]
+    shuffle.shuffle(parts)
+    provider = _provider(lattice)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        alerts = await _poll(provider, _NWS(parts), monkeypatch)
+    if not alerts:  # every segment beyond the radius
+        return
+    (alert,) = alerts
+    if not alert.segments:  # one segment within the radius: nothing merged
+        assert provider.placement is not None and alert.id in provider.placement
+        return
+    distances = {s["description"]: s["distance_km"] for s in alert.segments}
+    assert len(distances) == len(alert.segments)
+    assert distances[alert.description] == min(distances.values())
+    assert provider.placement == {alert.id: distances[alert.description]}
+
+
+async def test_a_segment_that_cannot_be_placed_never_supplies_the_text_but_keeps_the_distance_open(
+    lattice, monkeypatch
+):
+    """A segment naming a zone the dataset does not have (one NWS added after
+    the dataset was published) cannot be placed. It may be for the position,
+    so the alert's distance stays unknown, as for any event with such a part.
+    The text is still the nearest segment that could be placed: it is written
+    for a zone known to be close, which an unknown one is not."""
+    here = _number(*_HOME)
+    near = _segment(7, here + 1, "Near segment.", "2099-01-01T06:00:00+00:00")
+    stale = _segment(7, here + 1, "Unknown zone.", "2099-01-01T20:00:00+00:00")
+    stale["properties"]["id"] += ".stale"
+    stale["properties"]["affectedZones"] = [f"{_ZONES_URL}/forecast/NYZ999"]
+    provider = _provider(lattice)
+    alerts = await _poll(provider, _NWS([stale, near]), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "Near segment."
+    segments = {s["description"]: s for s in alert.segments}
+    assert segments["Near segment."]["distance_km"] > 0.0
+    assert "distance_km" not in segments["Unknown zone."]
+    assert provider.placement == {alert.id: None}
