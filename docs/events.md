@@ -467,7 +467,13 @@ alert that changed while HA was down is therefore announced a few seconds after
 start rather than into a bus nobody was listening on. A reload, or an entry
 added later, fires at once.
 
-The sixth, `incident_started` (issue #326), reads no event. It keeps a timer
+Downgrades are about one severity change in five on the dev box: fire tiers
+stepping down, a cyclone bulletin easing, a flood advisory's final revision.
+
+The sixth, `incident_started` (issue #326), reads no event. Four in ten ECCC
+alerts and most NWS ones arrive before they are in effect, typically half a
+day early, so Alert issued is the planner's moment and Alert starts is the
+kiosk's. It keeps a timer
 per targeted alert entity on its `onset` attribute, re-armed from the entity's
 state on every write, and fires once per attribute value when the time (plus
 the offset) arrives. It sees what the entity shows, so an alert whose onset
