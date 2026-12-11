@@ -17,43 +17,34 @@ editor, and one configured: a location as target, a severity as the floor. Home
 Assistant's own pages, live alerts. For a card, see
 [Cards and automations](#cards-and-automations).*
 
-The providers are the visible part. The point of the project is the model
-underneath them: one identity per incident across re-issues, a lifecycle that
-does not trust feed presence, bounded attributes, and triggers that read that
-lifecycle. [`docs/rfc-summary.md`](docs/rfc-summary.md) is the one-page
-version of the design: that model written as an `incident` integration for
-Home Assistant Core, with this integration as its reference implementation.
-[`rfc.md`](rfc.md) argues it in full, and [`docs/evidence/`](docs/evidence/README.md)
-holds the field evidence behind it, one page per finding.
+The point of the project is the model under the providers: one identity per
+incident across re-issues, a lifecycle that does not trust feed presence,
+bounded attributes, and triggers that read that lifecycle.
+[`docs/rfc-summary.md`](docs/rfc-summary.md) is that design on one page.
 
 ## Providers
 
 | Provider | Source | Coverage | Location modes |
 |---|---|---|---|
-| **NWS** | U.S. National Weather Service | United States | Zone ID (`ILZ014`, comma-separated allowed), GPS `lat,lon`, `device_tracker` entity |
-| **ECCC** | Environment and Climate Change Canada | Canada | Province code (`AB`, `BC`, `ON`, …), GPS, `device_tracker` entity |
-| **MeteoAlarm** | EUMETNET European aggregator | About 37 national services | Country (`DE`), with an optional GPS filter or a region multi-select |
-| **WMO** | WMO Severe Weather Information Centre, plus each service's own feed | About 100 national services with no dedicated provider | Source ID from the live SWIC registry (`mx-smn-es`), with an optional GPS filter |
-| **GDACS** | Global Disaster Alert and Coordination System | Worldwide earthquakes, cyclones, floods, volcanoes, droughts, wildfires, tsunamis | Worldwide, GPS, or `device_tracker` entity |
-| **BBK** | German federal civil protection (the NINA app backend) | Germany: MoWaS, KATWARN, BIWAPP, LHP flood warnings, DWD weather warnings of level 3 and up | District (Regionalschlüssel, `09564`), GPS, or `device_tracker` entity |
-| **AU** | Australian state fire and emergency services | NSW (RFS), Queensland (QFD), Western Australia (DFES), Tasmania (TasALERT): bushfires and incidents, plus SES weather warnings on TasALERT | State |
-| **GeoSphere** | GeoSphere Austria (the former ZAMG) Warn API | Austria, per municipality: wind, rain, snow, black ice, thunderstorm, heat and cold warnings | GPS, or `device_tracker` entity |
-| **TWC** | U.S. Tsunami Warning Centers (NTWC Palmer, PTWC Honolulu) | Tsunami warnings, advisories, watches and information statements for Alaska, BC and the U.S. West Coast; the U.S. East and Gulf coasts; Hawaii; Guam and the Northern Marianas; American Samoa; Puerto Rico and the U.S. Virgin Islands | Region |
+| **NWS** | U.S. National Weather Service | United States | Zone ID (`ILZ014`, comma-separated allowed), GPS, tracker |
+| **ECCC** | Environment and Climate Change Canada | Canada | Province code (`ON`), GPS, tracker |
+| **MeteoAlarm** | EUMETNET European aggregator | About 37 national services | Country (`DE`), optional GPS filter or region picker |
+| **WMO** | WMO Severe Weather Information Centre, plus each service's own feed | About 100 national services with no dedicated provider | Source ID (`mx-smn-es`), optional GPS filter |
+| **GDACS** | Global Disaster Alert and Coordination System | Worldwide earthquakes, cyclones, floods, volcanoes, droughts, wildfires, tsunamis | Worldwide, GPS, tracker |
+| **BBK** | German federal civil protection (NINA) | Germany: MoWaS, KATWARN, BIWAPP, LHP floods, DWD level 3+ | District (`09564`), GPS, tracker |
+| **AU** | Australian state fire and emergency services | NSW, Queensland, Western Australia, Tasmania | State |
+| **GeoSphere** | GeoSphere Austria Warn API | Austria, per municipality | GPS, tracker |
+| **TWC** | U.S. Tsunami Warning Centers | U.S. and territory coasts, Alaska, BC | Region |
 
-GPS and tracker modes keep only alerts whose affected area contains the point.
-GeoSphere resolves the point to its municipality itself, and the alert's
-polygon is that municipality.
-The Australian feeds have no GPS mode: most of their alerts are a location
-marker with no polygon, so a point test would drop them. Filter by distance on
-the card instead, which reads the marker from `points`.
-TWC has no GPS mode either: the bulletins name the threatened coast in text and
-zone codes and carry no shape to test a point against.
-The MeteoAlarm region picker lists `EMMA_ID` codes for most countries, `NUTS`
-codes for some, and area names where a feed publishes no geocodes.
+GPS and tracker modes keep only alerts whose area contains the point. AU and
+TWC have no GPS mode, since most of their alerts carry no shape to test.
+[`docs/providers.md`](docs/providers.md) has the details, every option, and
+notes per source, including which pairs of providers show the same warning
+twice.
 
-GDACS, BBK, TWC and the Australian state feeds carry non-weather hazards, and
-are the reason the model is a CAP model rather than a weather model. Further providers (BoM, a direct DWD feed, …)
-plug in behind the same provider protocol; see
+GDACS, BBK, TWC and the Australian feeds carry non-weather hazards, which is
+why the model is a CAP model rather than a weather model. New providers plug
+in behind the same protocol, see
 [Contributing](CONTRIBUTING.md#adding-a-provider).
 
 ## Limits
@@ -66,15 +57,12 @@ and NWS
 to the endpoint it serves active alerts from. The model is built around that:
 an alert missing from one poll is kept and marked `stale` until its published
 expiry, not dropped. One that publishes no expiry ends when the feed stops
-listing it, unless the source has another way to say it ended. MeteoAlarm is
-the exception: its feeds withdraw a cancelled warning without listing the
-Cancel, so withdrawal ends a warning there, Finland's excepted (see
-[Events](#events)). Either way it can't show an alert the feed never carried.
+listing it, and so does a MeteoAlarm warning, see [Events](#events). Either
+way it can't show an alert the feed never carried.
 
 Latency is the poll interval, 5 minutes by default, plus the feed's own delay
 behind the issuing office. ECCC streaming is the one path that is not polled.
-For a TWC entry, set the interval to 60 s: a tsunami bulletin can matter within
-minutes, and a quiet poll there is two requests answered `304 Not Modified`.
+For a TWC entry, set the interval to 60 s.
 
 Keep the official channel for your area as the primary warning. This is a
 second one, and a way to automate on it.
@@ -87,22 +75,16 @@ On Home Assistant 2026.4 to 2026.8, stay on 0.8.x. It keeps working and gets
 no new features. A fix for a feed change that drops alerts may be backported
 to it where that's practical. Upgrading Home Assistant is the way onto 0.9.
 
-**HACS or the Marketplace.** CAP Alerts is in the HACS default store. From
-Home Assistant 2026.11 that store is built in as the Marketplace, so on
-either one search for **CAP Alerts**, install it, and restart Home Assistant.
-The badge opens it directly:
+**HACS or the Marketplace.** Search for **CAP Alerts**, install it, and
+restart Home Assistant. The Marketplace is the HACS default store, built in
+from Home Assistant 2026.11.
 
 [![Open CAP Alerts in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=seevee&repository=cap_alerts&category=integration)
 
-Added it earlier as a custom repository? Nothing to change. Both pick up the
-store listing on their own and update it like any other store entry.
-
-One other repository, [twcau/CAP-au-for-home-assistant](https://github.com/twcau/CAP-au-for-home-assistant),
-ships the same `custom_components/cap_alerts/` folder. It is an unreleased
-scaffold from January 2026, and Home Assistant keys an integration on that
-folder name, so the two cannot coexist. Remove one before installing the
-other. Logs that mention `xmltodict` or `parser.py` come from that tree, not
-this one.
+[twcau/CAP-au-for-home-assistant](https://github.com/twcau/CAP-au-for-home-assistant)
+ships the same `custom_components/cap_alerts/` folder, so the two cannot be
+installed together. Logs that mention `xmltodict` or `parser.py` come from
+that one.
 
 **Manual.** Copy `custom_components/cap_alerts/` into your configuration's
 `custom_components/` directory and restart.
@@ -118,58 +100,11 @@ scope. Add another entry for a second zone, province or country.
 - **Reconfigure** changes an entry's provider or location.
 - **Options** changes its behavior: polling, language, filters.
 
-### Options
-
-Every provider:
-
-| Option | Range | Default |
-|---|---|---|
-| Scan interval | 60–3600 s | 300 |
-| Timeout | 5–120 s | 30 |
-
-Per provider:
-
-| Option | Providers | What it does |
-|---|---|---|
-| Language | ECCC, MeteoAlarm, WMO, BBK, GeoSphere | Which `<info>` block to read. ECCC: `auto`, `en-CA` or `fr-CA`. MeteoAlarm: a two-letter prefix (`en`, `de`, `fr`). WMO: `auto` or any BCP 47 tag the source publishes (`zh-Hans`). BBK: `auto`, `de`, `de-LS` (easy-read German), `en` or one of the app's other translations. GeoSphere: `de` (default, the source text) or `en` (GeoSphere's translation). NWS is English only. |
-| Real-time streaming | ECCC | Ingest alerts the moment they are issued, over the NAAD socket. Default on. See [ECCC streaming](#eccc-streaming). |
-| Feed source | ECCC, WMO | ECCC: which NAAD GeoRSS host serves polling and backfill. `auto` (default) fetches both hosts and unions them. `alertready` or `pelmorex` pins one. WMO: `auto` (default) reads the feed the weather service publishes itself, and merges in the SWIC mirror where it still answers. SWIC retired the mirror for all but `cn-cma-xx` and `au-bom-en` in October 2026, so a mirror that keeps answering 404 is only re-checked every 30 minutes. `mirror` or `authority` reads one only. Both feeds are revalidated with conditional GETs, and an authority index over 256 KB (`cn-cma-xx`'s is ~950 KB) is re-read every 30 minutes with its last link list standing in between, so a country-wide entry no longer downloads a megabyte a poll. |
-| Event types | GDACS | Which hazards to track. All by default. Applied before any geometry is fetched, so narrowing it also cuts fetch cost. |
-| Minimum alert level | GDACS, AU | GDACS: `Green`, `Orange` (default) or `Red`, on GDACS's own impact scale. The entity state derives from it too: Green → `minor`, Orange → `severe`, Red → `extreme`. AU: `All` (default), `Advice`, `Watch and Act` or `Emergency Warning` on the Australian Warning System; `All` also keeps the informational tiers below the ladder (planned burns, incidents with no warning). |
-| Exclude marine alerts | NWS, ECCC | Drop alerts carrying a marine zone code. Default off. |
-| Include test messages | All but GDACS and GeoSphere | Keep alerts the source marks `Test` or `Exercise`, for running an automation end to end against a scheduled drill. Default off: CAP says a test is to be disregarded by every recipient, so they are dropped before they can become entities or fire triggers. Drafts and system messages are always dropped. Tasmania is the exception and is always kept in full, since TasALERT marks real smoke alerts `Test`. The alert's `status` attribute tells them apart. |
-| Area codes (prefix match) | All but GDACS, BBK, AU and TWC | Keep only alerts whose area codes start with one of the listed prefixes (`13,37`). See [Area-code narrowing](#area-code-narrowing). |
-
-#### ECCC streaming
-
-With streaming on, the GeoRSS feed becomes a startup and reconnect backfill
-plus a periodic resync. A diagnostic binary sensor reports the socket state.
-Alerts issued while the socket is down are recovered from the NAAD 48-hour
-repository, so a reconnect gap does not depend on the GeoRSS index carrying
-the alert.
-
-Turning streaming off falls back to GeoRSS polling on the scan interval.
-
-**Deprecation.** The legacy NAAD GeoRSS host (`pelmorex`) was announced to
-retire in late September 2026, and still served on 2026-11-16. The surviving
-host used to omit some live alerts, and a polling entry misses whatever its
-feed leaves out. That gap closed on 2026-10-02, but the host then went five
-hours without taking a new alert on 2026-11-06, so `auto` keeps reading both
-hosts while both answer. Two configurations raise a repair under
-Settings → Repairs:
-
-- Streaming off. Submitting the repair turns streaming back on. Ignore it if
-  polling is deliberate.
-- Feed source pinned to `pelmorex`. Submitting sets it back to `auto`.
-
-#### Area-code narrowing
-
-Opt-in narrowing on top of the location chosen at setup. Codes are
-hierarchical, so a shorter prefix covers a wider area: `13` is Hebei, `1307`
-is Zhangjiakou. It exists for sources with no per-alert geometry and no region
-picker, notably WMO's `cn-cma-xx`, where `13` cuts a country-wide entry from
-about 234 alerts to 28. Code lengths vary within a scheme, so prefer the
-leading digits over a full code.
+Options are the scan interval (60–3600 s, default 300) and timeout (5–120 s,
+default 30) on every provider, plus per-provider ones: language, ECCC
+real-time streaming (on by default), feed source, GDACS event types, a minimum
+alert level, marine exclusion, test messages, and area-code narrowing. See
+[`docs/providers.md`](docs/providers.md#options).
 
 ## Entities
 
@@ -179,69 +114,44 @@ Every entry produces one device, named `CAP Alerts <PROVIDER>`, grouping:
 |---|---|---|
 | `sensor.cap_alerts_<provider>_cap_alert_<event>_<hash>` | `minor`, `moderate`, `severe`, `extreme` or `unknown` | One per active alert. Created and removed dynamically each poll. |
 | `sensor.cap_alerts_<provider>_alert_count` | number of alerts | Attributes `active` and `upcoming` split the total on whether `onset` has passed. |
-| `sensor.cap_alerts_<provider>_last_updated` | ISO timestamp | When the alert set last changed: an alert issued, updated or ended. Kept across a restart. Not the last poll: that is the count sensor's `last_reported` in templates and the recorder (the REST and websocket state keep the value from its last real change), or `last_success` in the diagnostics download; a failed poll makes the entry unavailable. |
+| `sensor.cap_alerts_<provider>_last_updated` | ISO timestamp | When the alert set last changed, not the last poll. Kept across a restart. |
 | `button.cap_alerts_<provider>_refresh` | — | Fetch now, without waiting for the next poll. |
 | `binary_sensor.cap_alerts_eccc_real_time_stream` | `on` / `off` | NAAD socket connected. ECCC with streaming on only. |
 
 Everything but the alert entities is in the diagnostic category: the device
 page lists it apart, and the auto-generated Overview leaves it out.
 
-The device name is stable across reconfigures, so entity IDs do not drift when
-you change GPS, zone or region. The entry title carries the location detail,
-the device name does not: two entries of one provider, two NWS zone groups or
-two Australian states, show as two devices named alike in every device picker,
-the trigger target among them. Rename the device to tell them apart: Settings
-→ Devices & Services → CAP Alerts → the device → the pencil next to its name.
-The name you give it survives updates and reconfigures (#325). Alert entities
-created after the rename take it as their ID prefix, and the rename dialog
-offers to move the existing ones over too.
+The device name is stable across reconfigures, so entity IDs do not drift.
+Two entries of one provider show as two devices named alike, the trigger
+target picker among them, so rename the device to tell them apart. The name
+survives updates and reconfigures.
 
 ### Alert attributes
 
 Attributes are a sparse dict of CAP fields: only populated fields appear.
-[`docs/frontend_hints.md`](docs/frontend_hints.md) is the consumer-facing
-reference; `CAPAlert` in `model.py` is the full schema.
-
-Polygons are never emitted as attributes. Each alert carries a `geometry_ref`
-handle plus a `bbox`, and the full GeoJSON `FeatureCollection` comes from:
-
-- REST: `GET /api/cap_alerts/geometry/{geometry_ref}` (HA auth required)
-- REST, every live shape of one entry: `GET /api/cap_alerts/geometry/entry/{entry_id}` (HA auth required)
-- Websocket: `{"type": "cap_alerts/geometry", "geometry_ref": "<ref>"}`
+Polygons are not attributes. Each alert carries a `geometry_ref` and a `bbox`,
+and the GeoJSON comes from a REST or websocket call.
+[`docs/frontend_hints.md`](docs/frontend_hints.md) is the reference for both.
 
 ### Entity IDs
 
-The integration domain is `cap_alerts`. It names the integration in config
-entries, device identifiers and event types. It is never the start of an
-entity ID. Alert entities are sensors, so their IDs start with `sensor.`.
-
-An alert entity ID is the device name, the alert's `event` text, then an
-8-character hash:
+Alert entities are sensors, so their IDs start with `sensor.`, never
+`cap_alerts.`:
 
 ```
 sensor.cap_alerts_nws_cap_alert_tornado_warning_1f0c6a62
        └── device ──┘ └──── event slug ───────┘ └─ hash ─┘
 ```
 
-The device prefix is applied by Home Assistant, so renaming a device changes
-it. The hash disambiguates two concurrent alerts with the same event name.
-Unique IDs are stable across restarts, so the registry keeps identity even
-when the entity ID changes.
-
-**Don't pattern-match on the entity ID.** Users can rename it, and the event
-slug follows the alert language. Discover alert entities by device, or by the
-`incident_platform_version` attribute, which the diagnostic sensors don't
-carry.
+**Don't pattern-match on the entity ID.** The device prefix follows a rename
+and the event slug follows the alert language. Discover alert entities by
+device, or by the `incident_platform_version` attribute.
 
 ## Triggers
 
-The automation editor lists six triggers of the integration's own, each
-reading one of the [events](#events) below for the alerts of a chosen
-target. Pick a location's device, which the picker offers whether or not it
-has alerts and which covers alerts that don't exist yet, or a single alert.
-The picker also lists each location's Last updated sensor, since that is what
-puts a quiet location's device on the list, but as a target on its own it
-never fires. One field, the severity, sets the lowest rung that fires; it
+The automation editor lists six triggers, each for the alerts of a chosen
+target: a location's device, which also covers alerts that don't exist yet, or
+a single alert. One field, the severity, sets the lowest rung that fires; it
 defaults to `severe`.
 
 In the editor:
@@ -274,32 +184,16 @@ triggers:
       threshold: severe
 ```
 
-`any` sits under `minor`, so an authority that publishes no severity, which
-normalizes to `unknown`, can still fire. For escalated and downgraded, `any`
-means every rise or every fall. The event payload is on `trigger`, so
-`trigger.entity_id`, `trigger.severity` and, on a severity change,
-`trigger.previous_severity` are there for the action. Downgrades are about one
-severity change in five on the dev box: fire tiers stepping down, a cyclone
-bulletin easing, a flood advisory's final revision.
+`any` sits under `minor`, so an alert with no published severity can still
+fire. The event payload is on `trigger`, so `trigger.entity_id`,
+`trigger.severity` and `trigger.previous_severity` are there for the action.
+There is no "about to expire" trigger on purpose: CAP `expires` is the
+message's validity, not the hazard's end.
 
-The last one is timed, not event-driven. Four in ten ECCC alerts and most
-NWS ones arrive before they are in effect, typically half a day early, so
-Alert issued is the planner's moment and Alert starts is the kiosk's. It
-keeps a timer per targeted alert on its `onset`, with an `offset` and
-`offset_type` (`before` / `after`) like the calendar triggers, re-arms when a
-revision moves the time, and fires once per value. An onset already past when
-the alert is first seen does not fire. Australian state and GDACS alerts
-publish no onset, so on those it never fires. There is no "about to expire"
-trigger on purpose: CAP `expires` is the message's validity, not the hazard's
-end, and ECCC and WMO extend it on nearly every revision.
-
-An alert Home Assistant already knew at startup fires nothing when the first
-fetch confirms it unchanged. One that changed while Home Assistant was down is
-announced a few seconds after start: a severity that moved fires the updated
-trigger and the escalated or downgraded one, and an alert that ended fires the
-ended trigger, by the same rules as between two polls. Text that changed in
-that time is not announced, since the restart record keeps lifecycle fields
-and no alert text.
+An alert that changed while Home Assistant was down is announced a few
+seconds after start, by the same rules as between two polls.
+[`docs/events.md`](docs/events.md#the-triggers-read-these-events-issue-280)
+has the rest.
 
 ## Events
 
@@ -311,38 +205,26 @@ Three event types fire on the Home Assistant bus:
 | `incident_updated` | An alert's phase or another tracked field changed. |
 | `incident_removed` | An alert reached a terminal phase, `cancel` or `expired`. |
 
-`incident_removed` carries the terminal `phase`, so an automation can tell an
-upstream cancel from a natural expiry. When the provider says why, it also
-carries `removal_reason` (`superseded` or `ended`). An automation with a
-message budget can skip `superseded`, since the replacement fires its own
-`incident_created`.
+`incident_removed` carries the terminal `phase` and, when the provider says
+why, a `removal_reason` (`superseded` or `ended`). The three events also show
+in Activity.
 
-The same three events show in Activity, which otherwise lists nothing of the
-integration's but the last-updated sensor: logbook never keeps an entity's
-first state or its removal, and treats the count and alert sensors as
-continuous. Each event row names the alert and links to its entity, and the
-last-updated change on the same cycle names the event as its cause, or the
-refresh button press that asked for it. See
-[`docs/events.md`](docs/events.md#activity-and-the-logbook-issue-310).
-
-An alert that merely disappears from the feed is not removed. Feeds have been
-measured dropping live alerts, so the alert is retained until its published
-expiry. An alert with no expiry, and no other way for its source to end it,
-ends on absence instead. That covers every GDACS and Australian alert, BBK
-MoWaS messages, and a few WMO authorities. MeteoAlarm is the other exception:
-its feeds drop a cancelled warning without listing the Cancel, and a week of
-measurement showed they drop nothing else early, so a MeteoAlarm warning ends
-when it leaves the feed.
+An alert that merely disappears from the feed is kept until its published
+expiry, since feeds have been measured dropping live alerts. One with no
+expiry ends on absence instead: every GDACS and Australian alert, BBK MoWaS
+messages, and a few WMO authorities. MeteoAlarm feeds drop a cancelled
+warning without listing the Cancel and drop nothing else early, so a
+MeteoAlarm warning ends when it leaves the feed.
 
 Full payload schema and semantics: [`docs/events.md`](docs/events.md).
 
 ### Keeping history
 
-Once an alert ends, its entity leaves the entity registry, so the History
-dashboard shows past alerts by entity ID only. Recorder rows survive. To keep
-a readable archive, forward `incident_removed` to a store of your choice.
+Ended alerts leave the entity registry, so the History dashboard shows them by
+entity ID only. To keep a readable archive, forward `incident_removed`
+somewhere, as
 [`blueprints/cap_alerts_archive_incident_removed.yaml`](blueprints/cap_alerts_archive_incident_removed.yaml)
-is a reference blueprint.
+does.
 
 ## Cards and automations
 
@@ -397,81 +279,21 @@ per-entry restart record (lifecycle fields, no alert text), and deleting the
 entry removes it. Recorder history for past alert entities ages out under your
 `recorder` purge policy.
 
-## Provider notes
-
-- **ECCC** fetches each alert's CAP XML body, not just the Atom envelope, so
-  alerts carry the full headline, description and instruction. Revision
-  chains (NEW → UPDATE → CANCEL) collapse to the current leaf.
-- **WMO** covers national services with no dedicated provider. EU and US users
-  are better served by MeteoAlarm and NWS. Already-expired RSS items are
-  skipped before fetch, so high-volume feeds fit the poll timeout.
-- **GDACS** has no working per-event CAP endpoint, so the RSS item is the
-  record and geometry comes from the episode's GeoJSON. Both GDACS indexes
-  are polled and unioned, since neither contains the other. No GDACS alert
-  carries an `expires`. Withdrawal from the feed ends it, so retention scales
-  with significance: days for a major earthquake, a year for a drought.
-  Identity is keyed on event type and event ID, so an episode re-issue
-  updates the entity rather than minting a new one.
-- **BBK** reads the same CAP the NINA app does, serialized as JSON, with the
-  polygons from a separate per-warning GeoJSON. The district scope takes the
-  Amtlicher Regionalschlüssel and widens it to the district, which is the
-  granularity warnung.bund.de answers at. Weather warnings on the DWD channel
-  are the same ones MeteoAlarm Germany relays (levels 3 and up only), so a
-  German user running both gets those twice. MoWaS messages carry no expiry
-  and end when the feed withdraws them. In GPS and tracker scopes a channel
-  index that stops answering is not read as a withdrawal for the first 90
-  minutes. Each alert names its channel in the `bbk_channel` parameter.
-- **AU** reads one EDXL-wrapped CAP-AU document per state. Severity is the
-  Australian Warning System tier (`AlertLevel`: Advice → `moderate`, Watch and
-  Act → `severe`, Emergency Warning → `extreme`), not the near-uniform CAP
-  severity the feeds publish; WA writes the tier in the headline and the
-  provider fills the parameter in. No alert carries an expiry: every feed's
-  `expires` is a regeneration TTL, so an incident ends when its feed withdraws
-  it. Each alert's location marker is published in `points`, alongside the
-  fire-ground polygon where there is one.
-- **GeoSphere** asks the Warn API for the configured point and gets back its
-  municipality, the municipality's outline and every warning on it, with the
-  impacts, recommendations and forecaster's synopsis that the MeteoAlarm relay
-  compresses. Coordinates arrive in Austria Lambert (EPSG:31287) and are
-  reprojected to WGS84 in-tree, to within a metre. Identity is GeoSphere's
-  `warnid`, so a revision updates the entity, and a tracker crossing into the
-  next municipality under the same warning keeps it. Don't run it next to a
-  MeteoAlarm Austria entry: both carry the same warnings under unrelated
-  identifiers, so every warning shows twice. A tracker outside Austria makes
-  the entry unavailable rather than reporting all clear.
-- **TWC** reads the U.S. Tsunami Warning Centers' per-product slots on
-  tsunami.gov, which hold each product's latest bulletin. A region entry
-  follows two products, the warning product (Warning, Advisory, Watch,
-  ending in a Cancellation) and the information statement product.
-  Statements are issued for large earthquakes that pose no threat to the
-  region and come in at `minor`, so a trigger set to Moderate or above skips
-  them. Identity is the product plus the event, so a Watch upgraded to an
-  Advisory updates one entity. Warnings for U.S. zones also reach the NWS
-  provider, so an entry here next to an NWS entry for the same coast shows
-  each warning twice. A slot holds one bulletin, so if a second event takes
-  the slot before the first one ends, the first stays `stale` until its
-  `expires`, 1 to 2.5 hours. PTWC's international threat messages are not
-  covered yet.
-
-Per-field mappings and the reasoning behind each provider are in
-[`docs/architecture.md`](docs/architecture.md).
-
 ## Documentation
 
 | Document | Covers |
 |---|---|
-| [`docs/frontend_hints.md`](docs/frontend_hints.md) | Consumer contract: attributes, discovering entities, fetching geometry |
-| [`docs/events.md`](docs/events.md) | Event payload schema and lifecycle semantics |
-| [`docs/events.md`, the triggers section](docs/events.md#the-triggers-read-these-events-issue-280) | What the six triggers add over the events, and what carries over from them |
-| [`docs/architecture.md`](docs/architecture.md) | Alert identity, provider mappings, normalization, design rationale |
-| [`rfc.md`](rfc.md) | The incident model written as a Home Assistant Core integration, with this integration as its reference implementation. A design record, not submitted: core has its own proposal, see the roadmap |
-| [`docs/rfc-summary.md`](docs/rfc-summary.md) | The RFC on one page: the two claims, the ten requirements, what runs today |
-| [`docs/incident-test-coverage.md`](docs/incident-test-coverage.md) | The cases a core port of the incident model would have to test, by RFC section |
-| [`docs/evidence/`](docs/evidence/README.md) | Evidence behind the RFC, one page per finding: the measurement, the excerpt, how to reproduce it |
-| [`docs/roadmap.md`](docs/roadmap.md) | Planned work that has no issue yet |
-| [`docs/provider-watch.md`](docs/provider-watch.md) | Provider drift monitoring (feed vocabulary, WMO mirror retirement) and the response playbook |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev setup, test gates, adding a provider, translations |
-| [`CHANGELOG.md`](CHANGELOG.md) | Generated release history |
+| [`docs/providers.md`](docs/providers.md) | Location modes, every option, notes per provider |
+| [`docs/frontend_hints.md`](docs/frontend_hints.md) | Attributes, finding entities, fetching geometry |
+| [`docs/events.md`](docs/events.md) | Event payloads, lifecycle, triggers |
+| [`docs/architecture.md`](docs/architecture.md) | Identity, provider mappings, design rationale |
+| [`docs/rfc-summary.md`](docs/rfc-summary.md), [`rfc.md`](rfc.md) | The incident model as a Core integration, a design record |
+| [`docs/evidence/`](docs/evidence/README.md) | One page per field finding, with how to reproduce it |
+| [`docs/incident-test-coverage.md`](docs/incident-test-coverage.md) | What a core port would have to test |
+| [`docs/roadmap.md`](docs/roadmap.md) | Planned work with no issue yet |
+| [`docs/provider-watch.md`](docs/provider-watch.md) | Feed drift monitoring and the response playbook |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev setup, test gates, adding a provider |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history |
 
 ## License
 
