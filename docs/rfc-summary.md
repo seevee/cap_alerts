@@ -1,11 +1,12 @@
 # The `incident` RFC on one page
 
-A summary of [`rfc.md`](../rfc.md), a public working draft not yet submitted to
-the Home Assistant Architecture repository. Submission waits on a stable
-release soaking on an install base beyond today's custom-repository one, the
-soak [`roadmap.md`](roadmap.md#rfc-submission-waits-on-a-soak-beyond-the-custom-repository-install-base)
-defines. The RFC is the source of truth, and the measurements stay there and in
-[`evidence/`](evidence/README.md).
+A summary of [`rfc.md`](../rfc.md), the design record of `cap_alerts`. It is
+not planned for submission to the Home Assistant Architecture repository as
+written: core has proposed its own `weather_warning` entity
+([architecture#1539](https://github.com/home-assistant/architecture/discussions/1539)),
+and [`roadmap.md`](roadmap.md#the-rfc-stays-a-design-record-its-findings-go-to-the-core-proposal)
+says which findings go there. The RFC is the source of truth, and the
+measurements stay there and in [`evidence/`](evidence/README.md).
 
 ## Packed alert sensors lose data as the situation gets worse
 
@@ -60,7 +61,7 @@ feeds (§4.1). It restores each incident's lifecycle fields from a per-entry
 file, so offline expiry and re-validation are field-tested; content restore is
 specified and not (§5).
 
-## What I'm asking for
+## Where to argue with it
 
-Test the requirements in §1.4 first, requirement 10 most of all, then argue
-with the binding. An issue on this repository is the place for either.
+Test the requirements in §1.4 first, requirement 10 most of all, then the
+binding. An issue on this repository is the place for either.

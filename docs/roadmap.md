@@ -9,50 +9,44 @@ already shipped lives in [`architecture.md`](architecture.md).
 
 ---
 
-## RFC submission waits on a soak beyond the custom-repository install base
+## The RFC stays a design record, its findings go to the core proposal
 
-**When:** after a stable release has soaked, as defined below, on an install
-base wider than the custom-repository one. HACS default listing
-([hacs/default#11005](https://github.com/hacs/default/pull/11005), merged
-2026-11-04) is the means; the install base is the gate.
+**Decided 2026-12-10.** [`rfc.md`](../rfc.md) will not be submitted to the
+Home Assistant Architecture repository as written. It stays in the repo as the
+design record of `cap_alerts` and the index to [`evidence/`](evidence/README.md).
 
-[`rfc.md`](../rfc.md) is the proposal and `cap_alerts` its reference
-implementation. The RFC's status line used to gate submission on "enough field
-testing", which named no condition. The custom-repository audience skews to
-people who read the docs and run the companion card, so what it has not shown
-is the ordinary configuration: a zone or GPS entry on weak hardware, several
-entries, a language the maintainer does not read. Default listing is the
-closest thing Home Assistant has to that population short of core itself, and
-the Architecture Working Group weighs field evidence under that distribution,
-not install counts.
+Core wrote its own proposal while the RFC waited on its soak.
+[architecture#1539](https://github.com/home-assistant/architecture/discussions/1539)
+adds a `weather_warning` entity component: one entity per location, the
+highest severity as its state, and the warning bodies behind a
+`get_warnings` action. Its alternatives section turns down a sensor device
+class and an entity-less platform, which are two of the RFC's four bindings.
+The forecast work the RFC hoped to share a read path with
+([architecture#1575](https://github.com/home-assistant/architecture/discussions/1575))
+reads through an action in its first version too. A 9,600-word submission
+arguing the other binding would be answered with a link to #1539.
 
-The soak, so it can be judged failed or passed:
+What the RFC measured is what #1539 defers, so it goes there in pieces, each
+when the thread has a place for it:
 
-1. **Listed.** The integration is in the HACS default store, or an equivalent
-   default distribution path.
-2. **On a stable line that carries the lifecycle work.** The automation
-   triggers (#280, #326) and the lifecycle-field restore across a restart
-   (#350) are the two parts of the contract that no custom-repository user
-   had for long, so the soak runs on the first stable release that ships
-   both. That is 0.8.0 (2026-11-05), the day after the listing.
-3. **Six weeks**, counted from the listing. Core releases monthly, so that
-   spans at least one core update, and with it the restart and restore path
-   on every install.
-4. **No open bug on restore, triggers or privacy** at the end of it, and
-   anything the wider base turned up written to
-   [`evidence/`](evidence/README.md) as its own page. What no install
-   observed in the window (a tsunami product, a GeoSphere cancellation, a
-   power cut mid-storm) is listed there as unobserved, not counted as passed.
+| Finding | Where it goes | When |
+| :-- | :-- | :-- |
+| Identity is a per-sender property (RFC §1.2), one ending announced once (§2.3), absence is not always an ending (§2.5) | #1539's follow-up on triggers and conditions, which needs an id the first cut leaves out | When that follow-up is opened |
+| A dashboard needs a subscribed read path beside the action (requirement 10) | #1539, as the subscribe command `weather` shipped beside `get_forecasts` | When a core member replies there, or an implementation PR opens |
+| Polygons behind a handle, one collection per entry (§2.4) | A geometry follow-up; #1539 puts map display out of scope | When one exists |
+| `expires` is not always the hazard's end; some feeds carry non-weather warnings | Already on #1539 (comment of 2026-12-01) | Done |
 
-Not required: an install count, or a second Python integration consuming the
-neutral layer. §5 of the RFC describes a hub extraction with three consumers
-behind it as the path to stage 1. That is the path, not the gate: the hub
-stays unscheduled until an outside consumer commits, and none has. Its in-repo
-first step, the neutrality pass, is done (#216).
+If `weather_warning` ships, `cap_alerts` implements it: one such entity per
+config entry beside the per-alert entities. That also brings NWS, which is not
+among the integrations #1539 lists.
 
-If the listing stalls for reasons unrelated to the integration, submission
-goes ahead on the custom-repository evidence and says so. The gate exists to
-make the evidence better, not to hand the decision to the HACS queue.
+What this gives up is RFC §4, incidents beyond weather. No core thread asks
+for it today. The hub extraction in RFC §5 stays unscheduled until an outside
+consumer commits, and none has; its in-repo first step is done (#216).
+
+The six-week soak this section used to define ran from the HACS default
+listing (2026-11-04) and is no longer a gate on anything. Reopen the
+submission question if #1539 is closed without a replacement.
 
 ---
 
