@@ -28,6 +28,7 @@ page can mix kinds, and the table at its top says which figure is which.
 | §2.2, §6.3 | [The Australian feeds stamp expires as a regeneration TTL, not an end time](australian-feeds-publish-no-end-time.md) | 2026-09-19 (NSW, QLD, WA), 2026-09-20 (TAS), 2026-09-21 (TAS two products) | fixture |
 | §2.2 | [ECCC ends an alert in a CAP parameter while msgType stays Update](eccc-ends-alerts-outside-msgtype.md) | 2026-07-22 | fixture, data file, one-time capture |
 | §2.2 | [GDACS publishes no end time, so an event ends when the feed withdraws it](gdacs-ends-by-withdrawal.md) | 2026-10-03 (live table). 2026-08-08 (315-item sample, retention figures) | script, fixture |
+| §2.2, §1.4 requirement 6 | [expires is when the message lapses, not when the hazard ends](expires-is-when-the-message-lapses-not-when-the-hazard-ends.md) | 2026-11-16 (ECCC), 2026-11-17 (NWS snapshot), 2026-12-01 to 12-02 (NWS 24 h) | test, fixture, one-time capture |
 | §2.3, §7.3 | [An ending fires one incident_removed however long the feed republishes it](one-ending-one-removal.md) | 2026-08-13 (#145), 2026-09-02 (#185) | test |
 | §2.3 | [superseded_by points at a successor that never reached NAAD two times in three](superseded-by-dangles-two-times-in-three.md) | 2026-09-02 | test, one-time capture |
 | §2.4 | [One GDACS entry held 87% of a global geometry budget and evicted a sibling entry's polygons](geometry-budget-must-be-per-entry.md) | 2026-09-06 | script, test |
@@ -38,6 +39,8 @@ page can mix kinds, and the table at its top says which figure is which.
 | §2.5 | [NWS publishes cancellations where the active endpoint cannot see them](nws-cancellations-never-reach-the-active-endpoint.md) | 2026-08-08 or shortly before (reported in [#121](https://github.com/seevee/cap_alerts/pull/121)), live check 2026-10-03 | script |
 | §2.5, §2.3 | [A restart re-validates known alerts instead of re-announcing them](restart-revalidates-instead-of-reannouncing.md) | 2026-10-01 (#249, #250, #252), 2026-10-02 (#257) | test |
 | §2.5 | [Retaining an absent alert is only safe when something else can end it](retention-needs-an-exit.md) | 2026-08-08 or shortly before (#122), live check 2026-10-03, BBK archive redirect 2026-10-08 (#295) | script, test, one-time capture |
+| §2.5, §1.4 requirement 8 | [MeteoAlarm withdraws a cancelled warning and never lists the Cancel](meteoalarm-withdraws-a-cancelled-warning-and-never-lists-the-cancel.md) | 2026-12-01 to 2026-12-08 (38 feeds, 168 h) | test, one-time capture |
+| §2.5, §1.4 requirement 8 | [One failed channel index ended a live warning that had no expires](one-failed-channel-index-ended-a-warning-that-had-no-expires.md) | 2026-11-29 (#453, a reproduction) | test |
 | §2.5 | [The NAAD streaming socket does not share the GeoRSS index gap](the-streaming-socket-does-not-share-the-gap.md) | 2026-08-21 | script, data file, one-time capture |
 | §2.5, §1.4 requirement 8 | [Two sanctioned NAAD hosts disagree on which alerts are live](two-naad-hosts-disagree-on-live-alerts.md) | 2026-07-22 | script, data file |
 | §2.7 | [The alternate language block is chosen by rule, not by document order](the-alternate-language-is-a-rule-not-document-order.md) | 2026-08-16 (report), 2026-08-21 (sweep) | script, test |

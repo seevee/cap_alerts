@@ -85,3 +85,9 @@ some stable hash and leaves the derivation to the source.
   checked once, on 10 live alerts.
 - The FMI figure is 23 warnings on one day. Finland has published no
   green marker in any sample, which is why its row carries no `keep` rule.
+- A key derived from what one poll lists can move between polls. FMI's merged
+  run took the window-free id when the run ahead of it finished, so its own id
+  left the list while the warning was still upcoming
+  ([#496](https://github.com/seevee/cap_alerts/issues/496)). A run now keeps
+  the id it was first listed under (`conventions.EpisodeClaims`), across a
+  restart too.
