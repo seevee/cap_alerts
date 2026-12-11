@@ -18,7 +18,9 @@ ends up in a public issue. GPS coordinates, the tracker entity and the
 MeteoAlarm country-source entity are redacted wherever they appear, including
 inside a provider endpoint built from them and in the last failure message,
 which is scrubbed of anything shaped like a coordinate pair before it is
-reported. Credential keys go through the same list even though no shipped
+reported. For an entry configured by a position the alert rows leave out
+their geocodes, which would give the position back to its zone, county or
+municipality. Credential keys go through the same list even though no shipped
 provider authenticates today — the first one that does should not have to
 remember this file exists.
 
@@ -141,6 +143,11 @@ _SCOPE_KEYS: tuple[tuple[str, str], ...] = (
     (CONF_COUNTRY, "country"),
 )
 
+# Scopes that are a position. The position is redacted, and the alert rows
+# leave out their geocodes, which would give it back: an alert at the
+# position names its zone, county or municipality.
+_POSITION_SCOPES = frozenset({"tracker", "gps"})
+
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CAPAlertsConfigEntry
@@ -148,6 +155,7 @@ async def async_get_config_entry_diagnostics(
     """Return diagnostics for a config entry."""
     coordinator = entry.runtime_data
     provider = entry.data.get(CONF_PROVIDER, "")
+    scope = _scope(entry.data)
     options = entry.options
     resolved_config = coordinator.resolved_config
     resolved_options = coordinator.resolved_options
@@ -159,7 +167,7 @@ async def async_get_config_entry_diagnostics(
         "entry": {
             "provider": provider,
             "platform_version": PLATFORM_VERSION,
-            "scope": _scope(entry.data),
+            "scope": scope,
             "data": async_redact_data(dict(entry.data), TO_REDACT),
             "options": async_redact_data(dict(options), TO_REDACT),
             # Only what resolution *changed* — tracker → coordinates, country
@@ -241,7 +249,12 @@ async def async_get_config_entry_diagnostics(
                 else {}
             ),
             "entries": [
-                _alert_row(a, entity_ids.get(a.id)) for a in alerts[:MAX_ALERT_ROWS]
+                _alert_row(
+                    a,
+                    entity_ids.get(a.id),
+                    codes=scope["mode"] not in _POSITION_SCOPES,
+                )
+                for a in alerts[:MAX_ALERT_ROWS]
             ],
         },
         "conventions": _conventions(provider, alerts),
@@ -409,16 +422,22 @@ def _entity_ids(
     }
 
 
-def _alert_row(alert: CAPAlert, entity_id: str | None) -> dict[str, Any]:
+def _alert_row(
+    alert: CAPAlert, entity_id: str | None, *, codes: bool = True
+) -> dict[str, Any]:
     """One alert's identity and lifecycle — no body text, no geometry.
 
     Sparse, the way ``CAPAlert.to_attributes()`` is: an empty or ``False``
     field is a field the feed said nothing about, and printing twenty of them
     per alert buries the handful that carry the answer.
 
-    ``geocodes`` are kept in full: "my prefix filter matches nothing" is only
-    answerable against the codes the feed actually published, and they are no
-    finer-grained than the zone or region the entry is already configured for.
+    ``geocodes`` are kept in full for an entry configured by a zone, a region
+    or a country: "my prefix filter matches nothing" is only answerable
+    against the codes the feed actually published, and they are no
+    finer-grained than what the entry is already configured for. ``codes`` is
+    false for an entry configured by a position, which the download redacts:
+    an alert at the position names the zone, county or municipality around
+    it, so the codes are left out.
     """
     return _sparse(
         {
@@ -443,8 +462,10 @@ def _alert_row(alert: CAPAlert, entity_id: str | None) -> dict[str, Any]:
             "ends": alert.ends,
             "has_geometry": bool(alert.geometry_ref),
             "geocodes": {
-                scheme: list(codes) for scheme, codes in alert.geocodes.items()
-            },
+                scheme: list(values) for scheme, values in alert.geocodes.items()
+            }
+            if codes
+            else {},
         }
     )
 

@@ -175,6 +175,56 @@ async def test_reports_provider_scope_and_endpoint(hass):
     assert payload["restore"] == {"seeded_at_boot": 0, "last_saved": None}
 
 
+_HELD = make_alert(
+    id="a",
+    identifier="urn:oid:a",
+    geocodes={"UGC": ("NYZ072", "NYC061"), "SAME": ("036061",)},
+)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {CONF_PROVIDER: "nws", CONF_GPS_LOC: "40.7128,-74.006"},
+        {CONF_PROVIDER: "nws", CONF_TRACKER_ENTITY: "device_tracker.phone"},
+        {CONF_PROVIDER: "bbk", CONF_GPS_LOC: "52.52,13.405"},
+    ],
+    ids=["gps", "tracker", "another provider"],
+)
+async def test_an_entry_configured_by_a_position_lists_its_alerts_without_codes(
+    hass, data
+):
+    """The position is redacted, and the codes of the alerts the entry holds
+    would give it back: an alert at the position names its zone and county.
+    The alerts are listed by their lifecycle, without the codes."""
+    payload = await _payload(hass, _entry(data, alerts=[_HELD]))
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["identifier"] == "urn:oid:a" and row["event"]
+    assert "geocodes" not in row
+    dumped = json.dumps(payload)
+    for code in ("NYZ072", "NYC061", "036061"):
+        assert code not in dumped
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {CONF_PROVIDER: "nws", CONF_ZONE_ID: "NYZ072"},
+        {CONF_PROVIDER: "eccc", CONF_PROVINCE: "ON"},
+        {CONF_PROVIDER: "meteoalarm", CONF_COUNTRY: "FI"},
+    ],
+    ids=["zone", "province", "country"],
+)
+async def test_an_entry_configured_by_an_area_keeps_its_alerts_codes(hass, data):
+    """There the codes say no more than the configuration does, and "my
+    filter matches nothing" is answered against them."""
+    payload = await _payload(hass, _entry(data, alerts=[_HELD]))
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["geocodes"] == {"UGC": ["NYZ072", "NYC061"], "SAME": ["036061"]}
+
+
 async def test_reports_the_failure_that_a_recovery_did_not_erase(hass):
     """A dump is read after the fact, so the last failure has to outlive it."""
     entry = _entry(
