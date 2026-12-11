@@ -21,8 +21,8 @@ The providers are the visible part. The point of the project is the model
 underneath them: one identity per incident across re-issues, a lifecycle that
 does not trust feed presence, bounded attributes, and triggers that read that
 lifecycle. [`docs/rfc-summary.md`](docs/rfc-summary.md) is the one-page
-version of the proposal: that model as an `incident` integration for Home
-Assistant Core, with this integration as its reference implementation.
+version of the design: that model written as an `incident` integration for
+Home Assistant Core, with this integration as its reference implementation.
 [`rfc.md`](rfc.md) argues it in full, and [`docs/evidence/`](docs/evidence/README.md)
 holds the field evidence behind it, one page per finding.
 
@@ -464,8 +464,9 @@ Per-field mappings and the reasoning behind each provider are in
 | [`docs/events.md`](docs/events.md) | Event payload schema and lifecycle semantics |
 | [`docs/events.md`, the triggers section](docs/events.md#the-triggers-read-these-events-issue-280) | What the six triggers add over the events, and what carries over from them |
 | [`docs/architecture.md`](docs/architecture.md) | Alert identity, provider mappings, normalization, design rationale |
-| [`rfc.md`](rfc.md) | The incident model as a proposed Home Assistant Core integration; this integration is its reference implementation |
+| [`rfc.md`](rfc.md) | The incident model written as a Home Assistant Core integration, with this integration as its reference implementation. A design record, not submitted: core has its own proposal, see the roadmap |
 | [`docs/rfc-summary.md`](docs/rfc-summary.md) | The RFC on one page: the two claims, the ten requirements, what runs today |
+| [`docs/incident-test-coverage.md`](docs/incident-test-coverage.md) | The cases a core port of the incident model would have to test, by RFC section |
 | [`docs/evidence/`](docs/evidence/README.md) | Evidence behind the RFC, one page per finding: the measurement, the excerpt, how to reproduce it |
 | [`docs/roadmap.md`](docs/roadmap.md) | Planned work that has no issue yet |
 | [`docs/provider-watch.md`](docs/provider-watch.md) | Provider drift monitoring (feed vocabulary, WMO mirror retirement) and the response playbook |

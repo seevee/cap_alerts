@@ -1,16 +1,16 @@
 # RFC: A First-Class Incident for Home Assistant Core
 
-**Status:** Public working draft, not yet submitted. Please don't submit it to the Home Assistant Architecture repository. The maintainer will, after a stable release of the reference implementation has soaked on an install base beyond the custom-repository one it has today, which HACS default listing is meant to provide. The soak is defined in [`docs/roadmap.md`](docs/roadmap.md#rfc-submission-waits-on-a-soak-beyond-the-custom-repository-install-base).
+**Status:** Design record of the reference implementation, not planned for submission as written. Core has proposed a `weather_warning` entity component ([architecture#1539](https://github.com/home-assistant/architecture/discussions/1539)): one entity per location, the bodies behind an action. What this document measured goes to that proposal and its follow-ups, as [`docs/roadmap.md`](docs/roadmap.md#the-rfc-stays-a-design-record-its-findings-go-to-the-core-proposal) lays out.
 
 **Author:** @seevee (`cap_alerts` maintainer)
 
-**Date:** May 2026. Revised July, August, October and November 2026; split into this document and [`docs/evidence/`](docs/evidence/README.md) in October 2026.
+**Date:** May 2026. Revised July, August, October, November and December 2026; split into this document and [`docs/evidence/`](docs/evidence/README.md) in October 2026.
 
-**Audience:** Home Assistant Core developers and the Architecture Working Group, plus weather-alert integration maintainers.
+**Audience:** Maintainers of weather-alert integrations and cards, and Core developers working on how Home Assistant models warnings.
 
-**Reading this document.** This file is the proposal: requirements, the contract, the reference binding, the path. [`docs/rfc-summary.md`](docs/rfc-summary.md) is the one-page version. The evidence lives in [`docs/evidence/`](docs/evidence/README.md), one page per finding, each naming the section it supports and how it reproduces, and the *reference implementation* is the [`cap_alerts`](README.md) custom integration. A claim is marked *shipped* only where running code backs it. Dates are UTC.
+**Reading this document.** This file is the design: requirements, the contract, the reference binding, the path a core port would take. [`docs/rfc-summary.md`](docs/rfc-summary.md) is the one-page version. The evidence lives in [`docs/evidence/`](docs/evidence/README.md), one page per finding, each naming the section it supports and how it reproduces, and the *reference implementation* is the [`cap_alerts`](README.md) custom integration. A claim is marked *shipped* only where running code backs it. Dates are UTC.
 
-**What is being proposed.** Two things, and they are separable. The first is an **abstraction**: a first-class incident, a normalized and lifecycle-aware representation of an externally sourced structured event, with stable identity across provider revisions, one severity vocabulary, an event contract and a bounded payload. The second is a **binding**: how that abstraction attaches to Home Assistant's runtime. The abstraction is the ask. §1.4 states its requirements without assuming a binding, and requirement 10, a read path a dashboard can subscribe to, is the one core has not settled. The binding is the evidence. The reference implementation runs one entity per active incident, a `sensor` marked by an `incident` device class, and §2 specifies it with what it cost. §1.5 lists four candidates and §5 stages the entity one. A reviewer who accepts the first and picks another binding has not rejected the proposal.
+**What it argues.** Two things, and they are separable. The first is an **abstraction**: a first-class incident, a normalized and lifecycle-aware representation of an externally sourced structured event, with stable identity across provider revisions, one severity vocabulary, an event contract and a bounded payload. The second is a **binding**: how that abstraction attaches to Home Assistant's runtime. The abstraction is the claim. §1.4 states its requirements without assuming a binding, and requirement 10, a read path a dashboard can subscribe to, is the one core has not settled. The binding is the evidence. The reference implementation runs one entity per active incident, a `sensor` marked by an `incident` device class, and §2 specifies it with what it cost. §1.5 lists four candidates and §5 stages the entity one. A reviewer who accepts the first and picks another binding has not rejected the proposal.
 
 ---
 
@@ -59,11 +59,11 @@ The failures in §1.1 to §1.3 imply requirements that hold whatever the binding
 5. **Restart survival without disk-wear cost.** Active incidents survive a restart on HA-native persistence, with no periodic writes of large payloads to `.storage/`.
 6. **Dynamic active set.** Items appear on issue and disappear on cancel or expiry, with expiry honored from feed metadata (the DWD reset bug, §8.1).
 7. **Automation surface.** Automations trigger on arrival, update and termination without hand-wiring against entities that don't exist yet.
-8. **Tolerance of imperfect sources.** Termination is not driven by one observation of absence. Real feeds omit live alerts intermittently (§2.5) and real authorities signal end-of-life outside `msgType` (§2.2).
+8. **Tolerance of imperfect sources.** Termination is not driven by one observation of absence, unless the source's contract makes withdrawal the ending (§2.5). Real feeds omit live alerts intermittently (§2.5) and real authorities signal end-of-life outside `msgType` (§2.2).
 9. **Ingest-mode neutrality.** The model holds for polling and for a pushed stream, and does not assume a poll interval exists.
 10. **Readable by a dashboard.** Core presentation data, and changes to it, are available through a subscribed, contract-stable read path that both declarative and custom dashboard consumers can use. For an entity binding that is the state machine. Externalized payloads stay reachable through a frontend-native path, with subscribed state carrying the handle and the change signal (§2.4). A mechanism that serves the incident body only through an action with response data does not provide that path (§1.6). So does a frontend that fetches CAP itself and reaches neither the recorder nor an automation (§3.8).
 
-Requirements 8 and 9 came out of field-testing the reference implementation. Requirement 10 was added after core review steered two integrations, across four PRs, to the action-response pattern (§8.1).
+Requirements 8 and 9 came out of field-testing the reference implementation. Requirement 10 was added after core review steered integrations to the action-response pattern, now three (§8.1).
 
 ### 1.5 Candidate Bindings
 
@@ -84,15 +84,15 @@ Four mechanisms can satisfy §1.4. They differ only in how the incident binds to
 The first column is what the reference implementation runs, the pattern core's `motion` and `door` integrations use. It is the only one a custom integration can field-test today ([evidence](docs/evidence/core-accepts-a-custom-incident-device-class.md)), hence §2. That is evidence, not a ranking. Core's record leans the other way: review steered three integrations' alert bodies toward actions (§1.6), and the one ruling on entity count went against the entity, a permanent one per sensor (§8.1, [evidence](docs/evidence/an-entity-count-that-follows-the-data-is-the-contested-case.md)).
 ### 1.6 The Excluded Mechanism: Action With Response Data
 
-Core review currently prefers a different model: a thin entity, usually a count, plus an action with `SupportsResponse` that returns the alert bodies on demand. It is not listed above because an action is a call, not the subscribed read path requirement 10 asks for.
+Core review currently prefers a different model, and architecture#1539 proposes it as a platform: a thin entity, usually a count, plus an action with `SupportsResponse` that returns the alert bodies on demand. It is not listed above because an action is a call, not the subscribed read path requirement 10 asks for.
 
 The case for it is real. Long attributes are written to the recorder on every state change, shipped to every client and included in every state dump. An action response is computed on request, delivered once and never recorded. For automations it is the better design, and requirement 3 agrees with its premise.
 
 What it withholds is everything around the call. A custom card can make it: two now read NINA's bodies that way, each with its own fetch, cache and retry. Declarative surfaces, stock cards, `auto-entities`, templates and the visual editors, cannot. A response is a snapshot: those cards know when to re-ask only because the slot kept an `id`; a count cannot tell an unchanged set from a same-sized one with different members.
 
-The convention is unwritten: no ADR, quality-scale rule or developer-docs statement recommends actions over attributes, and the written guidance points at more entities ([evidence](docs/evidence/the-written-attribute-guidance-points-at-entities.md)), so a requirement like 10 has nowhere to be raised. Core has answered the frontend half once: when forecasts left `weather.*` attributes for `weather.get_forecasts`, the same migration shipped `weather/subscribe_forecast` beside it. [architecture#1357](https://github.com/home-assistant/architecture/discussions/1357) and [#1360](https://github.com/home-assistant/architecture/discussions/1360) proposed a forecast contract for sensors, naming the same gap; #1360's entity model was ruled out on entity count, its read path still open. Evidence: [core review moved alert bodies into actions](docs/evidence/core-review-moved-alert-bodies-into-actions.md) and [a card reads an action only by its own call](docs/evidence/an-action-response-reaches-a-card-only-by-a-call-of-its-own.md).
+The convention is unwritten: no ADR, quality-scale rule or developer-docs statement recommends actions over attributes, and the written guidance points at more entities ([evidence](docs/evidence/the-written-attribute-guidance-points-at-entities.md)), so a requirement like 10 has nowhere to be raised. Core has answered the frontend half once: when forecasts left `weather.*` attributes for `weather.get_forecasts`, the same migration shipped `weather/subscribe_forecast` beside it. [architecture#1357](https://github.com/home-assistant/architecture/discussions/1357) and [#1360](https://github.com/home-assistant/architecture/discussions/1360) proposed a forecast contract for sensors, naming the same gap; #1360's entity model was ruled out on entity count, and its successor [#1575](https://github.com/home-assistant/architecture/discussions/1575) reads through an action in its first version, subscriptions deferred. Evidence: [core review moved alert bodies into actions](docs/evidence/core-review-moved-alert-bodies-into-actions.md) and [a card reads an action only by its own call](docs/evidence/an-action-response-reaches-a-card-only-by-a-call-of-its-own.md).
 
-**The hybrid is already here, for one field.** A thin subscribed record with the heavy payload behind a call is how §2.4 handles geometry: state carries `bbox` and a handle, the polygon is fetched on demand. Text is not split that way because text is what a card renders by default, a template reads and a state trigger compares; a handle in its place puts the body back behind a call for every declarative consumer. The line falls on weight, not kind: geometry out, the alternate-language copy spent first (§7.2), the primary text in state. A `todo`-shaped list with a subscribe command would meet requirement 10 and nothing else, a list having no per-item identity, triggers or history (§8.1). The conclusion is not that attributes are the right home for incident bodies forever. Requirement 10 is a requirement, an action alone does not meet it, and `weather` already has its answer. If core's forecast work lands a subscribed read path for sensors, incidents should share it.
+**The hybrid is already here, for one field.** A thin subscribed record with the heavy payload behind a call is how §2.4 handles geometry: state carries `bbox` and a handle, the polygon is fetched on demand. Text is not split that way because text is what a card renders by default, a template reads and a state trigger compares; a handle in its place puts the body back behind a call for every declarative consumer. The line falls on weight, not kind: geometry out, the alternate-language copy spent first (§7.2), the primary text in state. A `todo`-shaped list with a subscribe command would meet requirement 10 and nothing else, a list having no per-item identity, triggers or history (§8.1). Requirement 10 is a requirement, an action alone does not meet it, and `weather` already has its answer: a subscribe command beside the action. #1539 and #1575 can take the same.
 
 ---
 
@@ -152,7 +152,7 @@ The `incident` integration provides `IncidentEntity` as the base class, on top o
 
 **Phase is best-effort; the event stream is authoritative.** `phase` derives from CAP `msgType`. That is a convenience, because `msgType` is not how authorities signal termination. In a 211-entry NAAD snapshot ECCC emitted `Cancel` once, from a non-ECCC sender; every real ending travelled in a vendor parameter, `Alert_Location_Status`, while `msgType` stayed `Update`. Providers therefore supply a normalized termination hint (`lifecycle_status` in the reference implementation) and the platform retires the incident on a recognized terminal value. Recognition fails open: absent or unknown means active.
 
-**The clock decides which terminal phase, not the signal.** A terminal status while `expires` is still ahead is `cancel`: the authority ended it early. `expired` is reserved for an incident that ran to its published expiry, and is checked first. The inferred path in §2.5 lands on the same answer, so announced and inferred endings cannot drift.
+**The clock decides which terminal phase, not the signal.** A terminal status while `expires` is still ahead is `cancel`: the authority ended it early. `expired` is reserved for an incident that ran to its published expiry, and is checked first. `expires` is message validity, not always the hazard's end: the implementation holds an alert NWS still lists six hours past it, never past `ends`. The inferred path in §2.5 lands on the same answer, so announced and inferred endings cannot drift.
 
 The weaker failure runs the other way. GDACS publishes `Alert` on every re-issue, so `phase` can read `new` across a real revision. `incident_updated` still fires off the field delta, so consumers wanting exact transitions should trust the events and `changed_fields` over `phase`.
 
@@ -207,7 +207,7 @@ A severe-weather multipolygon can exceed 16 KB alone. Putting it in the state ma
 
 - The state machine holds a bounding box (`bbox`) and a `geometry_ref` handle.
 - Full GeoJSON lives in a byte-bounded in-memory store inside the integration, served by a `HomeAssistantView` at `GET /api/incident/geometry/{geometry_ref}` and by a websocket command returning the same `FeatureCollection`. `camera` and `media_source` deliver large payloads the same way.
-- Cards fetch lazily. Most renders never need geometry; a map card fetches once per visible incident.
+- Cards fetch lazily. Most renders never need geometry; a map card fetches once per visible incident, or one collection per config entry.
 - Long-form text is bounded at the payload, not the field. `description`, `instruction` and their localized siblings are published in full, and the serialized attribute set is measured the way the recorder measures it. Only an incident that would not fit is trimmed, in a fixed priority order (§7.2). Trimmed text is not recoverable from the platform; a consumer follows `web` to the authority's copy.
 
 **The handle is namespaced by the scope that owns the store.** `{provider}:{alert_id}` collides as soon as two config entries see the same alert, and whichever writes second wins the slot. The reference implementation keys on `{entry_id}:{provider}:{alert_id}:{shape_hash}` and treats the composite as opaque. A core store namespaces at least as widely as it is shared.
@@ -218,7 +218,7 @@ A severe-weather multipolygon can exceed 16 KB alone. Putting it in the state ma
 
 **In memory, not `.storage/`.** Much of the install base runs on SD cards, polygons update every few minutes during an outbreak, and geometry is re-fetchable. There is no correctness requirement that it survive a restart.
 
-**The bound is in bytes, never entries.** Real geometry is heavy-tailed: across all 11,888 NWS forecast zones the median is about 190 points and the largest 93,667, so an entry cap sized to the median under-provisions by three orders of magnitude against the coastal zones a user there cares most about. The reference store budgets 5 MB per config entry and accounts each entry by serialized length. The number and the per-entry accounting are implementation parameters; the byte unit is the contract ([evidence](docs/evidence/zone-geometry-is-heavy-tailed.md)).
+**The bound is in bytes, never entries.** Real geometry is heavy-tailed: the largest NWS forecast zone has nearly 500 times the median's points, so an entry cap sized to the median under-provisions the coastal zones a user there cares most about. The reference store budgets 5 MB per config entry and accounts each entry by serialized length. The number and the per-entry accounting are implementation parameters; the byte unit is the contract ([evidence](docs/evidence/zone-geometry-is-heavy-tailed.md)).
 
 **A `geometry_ref` miss is normal.** The store is empty after a restart until the next reconciliation refills it, and a retained incident (§2.5) was by definition not observed, so its polygon is dropped while the entity stays live. The handle is a cache key, not a promise. Consumers keep `bbox` as the fallback and treat `404` as "draw the box".
 
@@ -321,10 +321,10 @@ The stronger objection survives even where the fetch works. A card-local fetch r
 
 External, structured incidents the home receives as a recipient:
 
-- Weather warnings (NWS, ECCC, MeteoAlarm, WMO, the DWD relay inside BBK / NINA, Australian SES storm advice): *shipped*
+- Weather warnings (NWS, ECCC, MeteoAlarm, WMO, the DWD relay inside BBK / NINA, GeoSphere Austria, Australian SES storm advice): *shipped*
 - AMBER alerts and civil emergency broadcasts: *shipped*, via NAAD and BBK / NINA
 - Infrastructure and public-safety notices: 911 outages, evacuations, hazmat, utility outages: *shipped*, via NAAD and BBK / NINA
-- Geophysical and natural-hazard disaster alerts (GDACS): *shipped*
+- Geophysical and natural-hazard disaster alerts (GDACS, U.S. tsunami products): *shipped*
 - Bushfire incidents on the Australian Warning System ladder (NSW RFS, QFD, DFES, TasALERT): *shipped*
 - Utility-issued notifications: grid load, rolling blackouts, water quality. Water contamination is *shipped* where a civil-protection authority relays it (BBK / NINA); the rest is intended reach.
 - ISP or upstream service outages via public status feeds: intended reach
@@ -352,44 +352,28 @@ Without it `incident` absorbs `binary_sensor` responsibilities and every "is thi
 This is the path if core takes the entity binding. Stages 3 to 6 hold under any. Each stage is reviewable alone, and the first is the smallest change that proves the contract.
 
 1. **The contract, under `sensor`.** An `incident` system integration provides `IncidentEntity`, the triggers and conditions, and the three events. `sensor` gains an `incident` device class with the severity vocabulary and its state translations. The provider-independent half ports with its conformance tests: schema, severity vocabulary, lifecycle and phase semantics, event contract. CAP parsing, profile interpretation and per-source conventions stay in the integrations. Core owning a CAP parser would make it the maintainer of every national profile's quirks.
-2. **The purge rule (§2.5)**, deferred on purpose. Outside review wanted it in stage 1: a device class without core-owned purge semantics trains the ecosystem on a string core does not own. Stage 1 without it is the smaller review, and the soak measures the cost it defers, the tombstone and the seven-day restore hold, before stage 2 asks. A generic transient-entity declaration if another platform wants one; dropped if the cost measures small.
+2. **The purge rule (§2.5)**, deferred on purpose. Outside review wanted it in stage 1: a device class without core-owned purge semantics trains the ecosystem on a string core does not own. Stage 1 without it is the smaller review, and the reference implementation measures the cost it defers, the tombstone and the seven-day restore hold, before stage 2 asks. A generic transient-entity declaration if another platform wants one; dropped if the cost measures small.
 3. **Geometry.** The view and websocket command of §2.4, owned by the same integration.
 4. **Two providers.** NWS (VTEC identity, US coverage) and ECCC (composite identity, bilingual, streaming), which also carries the non-weather NAAD traffic. GDACS follows, carrying the event-report shape. It ships in the reference implementation, so it is a port, not a build.
 5. **Migration** of alert handling in `weather` and affected custom integrations. Opt-in, non-breaking (§5.1).
 6. **Lovelace support**, building on `weather_alerts_card`, including on-demand geometry.
 7. **An `incident` entity domain, if the first stage shows the need.** Three observations would show it: an integration ships the device class without the base class and consumers break on it, the frontend needs a more-info dialog or card that the sensor one can't carry, or incidents gain actions. Without one of them the domain stays unbuilt. If it is built, the entities move and their ids change once.
 
-**How stage 1 is expected to be reached.** Two moves. The in-repo neutrality pass shipped in October 2026 (reference implementation issue #216): no provider name appears in the modules that would move. Next, not yet scheduled, that half is extracted into a hub the per-service integrations depend on through manifest `dependencies`, with the reference implementation as first consumer and two prospective outside maintainers (an ECCC integration and a Brazilian INMET one) as the next.
+**How stage 1 would be reached.** The in-repo neutrality pass shipped in October 2026 (issue #216): no provider name appears in the modules that would move. Extracting that half into a hub the per-service integrations depend on is unscheduled until an outside consumer commits ([roadmap](docs/roadmap.md#the-rfc-stays-a-design-record-its-findings-go-to-the-core-proposal)).
 
 **What the reference implementation proves today.** Everything in §2 except restart content restore, below. Two cards consume the contract: the companion `weather_alerts_card`, and since October 2026 `ha-alert-card`, maintained independently, which added a `device:` source at this project's request. Its first contact read raw `severity` and followed `url` before `web`, the distinctions §2.1 draws ([evidence](docs/evidence/a-second-card-read-the-raw-severity.md)).
 
 **Restart content restore is the principal remaining gap.** The lifecycle half of §2.5 landed in October 2026: re-validation, offline expiry and a removal that names the incident's severity, from a per-entry file rather than `RestoreEntity`, which as core ships it would not close the gap for a busy feed because of the seven-day hold. No content is restored, so a failed first reconciliation after a power cut still leaves the dashboard blank, the case the stale flag exists for. That half is specified, not field-tested, and the platform rule it serves (stale plus handle, §2.5) does not wait on it.
 
-Provider quirks stay the integration's job, and the division is measured: a British Columbia ECCC configuration dedups 211 envelope entries to 100 documents, pre-filters ~1,800 candidate bodies to ~7 by bounding box, selects area groups and applies filters, and hands the platform **9 entities**. The 16 KB ceiling is sized against that number ([evidence](docs/evidence/the-provider-layer-hands-core-single-digits.md)). Scope is the user's choice at setup: a point or zone wherever the provider can match one, and a province, country or the world only as an explicit option where the source is national or global. The Australian feeds are offered by state, about 90 incidents at once, and §2.5 sizes churn per scope.
+Provider quirks stay the integration's job, and the division is measured: a British Columbia ECCC configuration dedups the envelope, pre-filters candidate bodies by bounding box, selects area groups and applies filters, and hands the platform **9 entities**. The 16 KB ceiling is sized against that number ([evidence](docs/evidence/the-provider-layer-hands-core-single-digits.md)). Scope is the user's choice at setup: a point or zone wherever the provider can match one, and a province, country or the world only as an explicit option where the source is national or global. The Australian feeds are offered by state, about 90 incidents at once, and §2.5 sizes churn per scope.
 
 ### 5.1 Migration Strategy for Legacy Consumers
 
-Packed-attribute sensors such as `sensor.nws_alerts` run in parallel with the per-incident entities for six months, HA's standard deprecation window, marked deprecated in logs and docs. A core-provided template or blueprint reconstructs the old flat list from the new entities for unmigrated automations. Legacy sensors are then removed in the affected integrations; the platform itself has nothing to deprecate. `climate` and `water_heater` took the same path.
+Packed-attribute sensors such as `sensor.nws_alerts` would run beside the per-incident entities for six months, HA's standard deprecation window, then be removed in the affected integrations. `climate` and `water_heater` took the same path.
 
 ### 5.2 Test Coverage Requirements
 
-Core test suites for this platform must cover:
-
-- Registry purge across cycles, including storm-scale fan-out (50+ incidents in one cycle).
-- Restart between upstream cancellation and local observation; a half-applied removal; an `event` rename that changes the slug.
-- Restart staleness (§2.5): a restored incident past `expires` is terminated before any reconciliation; one within `expires` carries `stale` until cleared and never goes `unavailable`.
-- Startup reconciliation: orphans scrubbed, still-valid incidents missing from one flaky reconciliation retained.
-- Geometry bounds (§2.4): the byte ceiling evicts, and both surfaces return not-found for an evicted or unknown ref rather than raising.
-- Provider-supplied termination (§2.2): a terminal lifecycle status with `msgType=Update` resolves to `cancel` while `expires` is ahead and `expired` after; unknown status fails open.
-- Region-scoped area groups (§2.2): one document live for one region and terminal for another.
-- Ingest-mode neutrality (§2.5): identical lifecycle assertions under poll and stream, including a reconnect backfill clearing staleness.
-- Lossy-source tolerance (§2.5): absent once but within `expires` is not terminated; absent from one source but present on another is retained.
-- Event ordering (§2.3): creation precedes update for one id; an ending fires once; a removal omits `entity_id` only when no entity existed.
-- Removal payload (§2.3): terminal `phase` only; `removal_reason` emitted only on a recognized signal, absent otherwise, pairing with either phase.
-- Announced-once endings (§2.3): a terminal record republished for 48 hours fires one removal; the same ending re-issued under a new revision fires none; a non-terminal reissue fires a creation and a later ending fires again.
-- Boot re-validation (§2.5): known live fires nothing, unknown live fires a creation, known and absent on two fetch-backed reconciliations fires a removal with what the registry kept, terminal on the first fetch fires nothing, and a stream rebuild before the first fetch counts toward none of it.
-- Geometry handle namespacing (§2.4): two entries on one provider see one alert and hold distinct refs; purging one leaves the other.
-- Payload bound (§7.2): a bilingual incident over the ceiling is published under it, alternate text spent before primary, a field below the readable floor dropped not stubbed, measured the way the recorder measures.
+The cases a core test suite for this platform must cover are in [`docs/incident-test-coverage.md`](docs/incident-test-coverage.md), each against the section it tests.
 
 ---
 
@@ -417,7 +401,7 @@ One sub-device per `geocodes` entry multiplies registry churn under fan-out, and
 
 ### 6.6 Bundled Zone-Geometry Artifact: Considered and Rejected
 
-Precompute the simplification, not the distribution. The best bundled artifact of all NWS land zones is 4.91 MB gzipped; resolving on demand costs about 1.78 MB for a nationwide render and about 20 KB for a realistic viewport, and the artifact pins every install to its release date. The sampling and compression lessons are on the evidence page ([evidence](docs/evidence/zone-geometry-is-heavy-tailed.md)).
+Precompute the simplification, not the distribution. A bundled artifact of every NWS land zone costs more than resolving on demand, and pins every install to its release date ([evidence](docs/evidence/zone-geometry-is-heavy-tailed.md)).
 
 ---
 
@@ -503,7 +487,7 @@ attributes:
 
 ### 7.2 Attribute Size Budget
 
-Modeled size of a CAP-rich incident after externalization, and the bound the reference implementation enforces. The schema can emit 50 attribute keys, about forty on a typical incident. The bound moved from the field to the payload after a 2026-08-16 sweep of 9,604 messages found a per-field cap failing both ways: it shredded a tropical statement that fit at 14,290 bytes, and it could not rescue an air-quality warning that overflowed at 19,084 bytes on 9,535 bytes of text.
+Modeled size of a CAP-rich incident after externalization, and the bound the reference implementation enforces. The schema can emit 50 attribute keys, about forty on a typical incident. The bound moved from the field to the payload after a sweep found a per-field cap failing both ways: it shredded a statement that fit and could not rescue one that overflowed.
 
 | Field group | Typical bytes | Modeled cap |
 | :---------- | ------------: | ----------: |
@@ -527,7 +511,7 @@ Modeled size of a CAP-rich incident after externalization, and the bound the ref
 | JSON overhead | 300 | 600 |
 | **Total, as the recorder measures it** | **~6.4 KB** | **~5.6 KB structural, plus the trimmable text and area list** |
 
-The implementation serializes what it is about to publish, measures it as the recorder does (`state.attributes` minus the domain exclusions and the entity's unrecorded attributes), and trims only past 15,800 bytes: `description_alt`, `instruction_alt`, `area_desc`, `description`, `instruction`, each spent in full before the next, a field under 160 bytes dropped rather than stubbed. `parameters` and `geocodes` are unrecorded, the two source-controlled lists no cap can bound; the second joined after a 291-area frost advisory carried 14,072 bytes of area names and 12,245 of codes against 1,837 of text. The model keeps the full text, so the lifecycle diff runs on what the source sent ([sweep](docs/evidence/per-field-text-caps-fail-both-ways.md), [overflow](docs/evidence/area-lists-overflow-after-text-is-spent.md)).
+The implementation serializes what it is about to publish, measures it as the recorder does (`state.attributes` minus the domain exclusions and the entity's unrecorded attributes), and trims only past 15,800 bytes: `description_alt`, `instruction_alt`, `area_desc`, `description`, `instruction`, each spent in full before the next, a field under 160 bytes dropped rather than stubbed. `parameters` and `geocodes` are unrecorded, the two source-controlled lists no cap can bound; the second joined after one frost advisory's area codes outweighed its text more than six times. The model keeps the full text, so the lifecycle diff runs on what the source sent ([sweep](docs/evidence/per-field-text-caps-fail-both-ways.md), [overflow](docs/evidence/area-lists-overflow-after-text-is-spent.md)).
 
 ### 7.3 Registry Cleanup Sequence
 
@@ -563,9 +547,10 @@ A signalled termination arrives on a *present* record and resolves on the `updat
 
 - [home-assistant/core#164481](https://github.com/home-assistant/core/pull/164481) (@michaeldavie), combining ECCC alerts into one packed-attribute sensor. Closed unmerged 2026-06-08 after review asked for "actions with return values" instead; its successor [#172393](https://github.com/home-assistant/core/pull/172393) took that route and merged. ECCC's richest alert data is now reachable only by a call, the gap requirement 10 names, in production ([evidence](docs/evidence/core-review-moved-alert-bodies-into-actions.md)).
 - [home-assistant/core#161882](https://github.com/home-assistant/core/pull/161882) and [#166125](https://github.com/home-assistant/core/pull/166125) (@DeerMaximum): NINA's attributes replaced by per-field sensors plus a `nina.get_details` action, with `description` and `recommended_actions` existing only in the response after HA 2026.11. The same resolution; two cards now make the call.
-- [home-assistant/core#178358](https://github.com/home-assistant/core/pull/178358) and [#178474](https://github.com/home-assistant/core/pull/178474) (@a7rk, code owner @tklecka): GeoSphere Austria's `warning_<n>_*` attribute slots rejected by the code owner, who wrote the attribute-side critique themselves, positional indices that re-point when a warning expires, a list keyed by id, the 16 KB ceiling, and stated that no guideline required the call. The sensors merged carrying one warning per bucket; the `get_warnings` action meant to carry the bodies is open as core#191542 since 2026-11-09, so a released HA exposes one of any two concurrent warnings. The third instance, and the first argued from the owner's side ([evidence](docs/evidence/core-review-moved-alert-bodies-into-actions.md)).
+- [home-assistant/core#178358](https://github.com/home-assistant/core/pull/178358) and [#178474](https://github.com/home-assistant/core/pull/178474) (@a7rk, code owner @tklecka): GeoSphere Austria's `warning_<n>_*` attribute slots rejected by the code owner, who wrote the attribute-side critique themselves, positional indices that re-point when a warning expires, a list keyed by id, the 16 KB ceiling, and stated that no guideline required the call. The sensors merged carrying one warning per bucket; the `get_warnings` action that carries the bodies followed as core#191542, in HA 2026.12. The third instance, and the first argued from the owner's side ([evidence](docs/evidence/core-review-moved-alert-bodies-into-actions.md)).
 - [architecture#1319](https://github.com/home-assistant/architecture/discussions/1319) (@mountainsandcode): a generic `list` entity modeled on `todo`, state a count, items behind an action; dormant since the first core reply asked why not service responses. To meet §1.4 a list would need per-item identity across revisions, terminal lifecycle semantics, retention through a feed gap and a per-item payload bound, at which point it is this proposal under another name. A departures board fits a list; a warning does not.
-- [architecture#1357](https://github.com/home-assistant/architecture/discussions/1357) and [#1360](https://github.com/home-assistant/architecture/discussions/1360) (@jpbede): a forecast contract for sensor entities, naming the same gap. Its entity per sensor was ruled out on entity count, a permanent multiplier where an incident entity ends with its alert (§2.5).
+- [architecture#1357](https://github.com/home-assistant/architecture/discussions/1357) and [#1360](https://github.com/home-assistant/architecture/discussions/1360) (@jpbede): a forecast contract for sensor entities, naming the same gap. Its entity per sensor was ruled out on entity count, a permanent multiplier where an incident entity ends with its alert (§2.5). [#1575](https://github.com/home-assistant/architecture/discussions/1575) replaced it with one provider entity per source and an action.
+- [architecture#1539](https://github.com/home-assistant/architecture/discussions/1539) (@gjohansson-ST): a `weather_warning` entity component, one entity per location with `get_warnings` behind it. It leaves out identity, triggers and geometry, the parts §1.2, §2.3 and §2.4 here measured.
 - [home-assistant/core#37415](https://github.com/home-assistant/core/pull/37415) (@MatthewFlamm) and [#100009](https://github.com/home-assistant/core/pull/100009) (@IceBotYT): both closed. The first thread reached this RFC's conclusions years earlier, one sensor per alert and `references` for lifecycle, and stalled for lack of a platform.
 - [home-assistant/core#103352](https://github.com/home-assistant/core/issues/103352) and [#150737](https://github.com/home-assistant/core/issues/150737): the DWD warning that did not reset after the event ended, filed twice two years apart. The upstream `EXPIRES` was exposed as an attribute and not used to end the warning until [#163096](https://github.com/home-assistant/core/pull/163096) merged on 2026-02-25.
 
@@ -597,8 +582,8 @@ Thanks to the maintainers of `nws_alerts`, Environment Canada, Alert2, MeteoAlar
 
 ## 9. Conclusion
 
-The proposal has two parts. The first is that Home Assistant needs a first-class incident abstraction. §1.4 states that case without reference to a binding, each requirement backed by observed provider behavior. That is the claim this RFC most wants tested, and requirement 10 is the part core has left open.
+The argument has two parts. The first is that Home Assistant needs a first-class incident abstraction. §1.4 states that case without reference to a binding, each requirement backed by observed provider behavior. That is the claim this RFC most wants tested, and requirement 10 is the part core has left open.
 
 The second is a binding. The reference implementation runs one entity per incident under `sensor`, because entities inherit the recorder, the trigger editor and the card ecosystem. The cost is §2.5's churn, and core's one ruling on entity count went the other way. §2 is a measured instance, not the answer. §1.5 lists the alternatives, and the contract ports to each.
 
-I invite collaboration on any part of this, and on the read path most of all.
+Core's `weather_warning` proposal takes the action binding. What this document measured is offered to it, the read path most of all.
