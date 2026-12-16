@@ -196,6 +196,19 @@ class CAPAlert:
     # objects, and omitted while empty.
     episode_days: tuple[dict[str, str], ...] = ()
 
+    # -- Segments (NWS multi-segment products) --
+    # What each segment of one event said, in zone order, when a provider
+    # folded several messages sharing an id into this alert (issue #463). NWS
+    # writes one product in segments with their own zones, text and end time;
+    # the alert carries one segment's content whole, so this is where the
+    # others' text lives. Empty for a single-message alert and for every other
+    # provider. Keys, each omitted when empty: identifier, area_desc, geocodes
+    # ({scheme: [codes]}), onset, expires, ends, headline, description,
+    # instruction, and distance_km (0.0 is stated) where the provider placed
+    # the alerts itself. Declared unrecorded
+    # (``payload.UNRECORDED_ATTRIBUTES``).
+    segments: tuple[dict[str, Any], ...] = ()
+
     # -- Provider --
     # Always set by the provider that built the alert; empty only on a record
     # constructed without one, which no shipped path does.

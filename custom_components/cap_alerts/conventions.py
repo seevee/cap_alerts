@@ -202,6 +202,13 @@ class StageContext:
     # The ids a merge stage handed out on earlier polls, when the caller keeps
     # them. None means every merge mints as on a first poll.
     claims: EpisodeClaims | None = None
+    # How far each alert lies from the entry's position, in kilometres, by CAP
+    # ``identifier``: 0.0 where it applies at the position, ``None`` where the
+    # provider kept it without being able to measure it. ``None`` for the whole
+    # mapping means the provider placed nothing, which is every mode where the
+    # service did the matching and so everything returned applies. A merge
+    # reads it to choose between messages that share an id (issue #463).
+    distances_km: Mapping[str, float | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
