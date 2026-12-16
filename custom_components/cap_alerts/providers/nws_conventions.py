@@ -306,15 +306,26 @@ def _segment_order(alert: CAPAlert) -> tuple[tuple[str, ...], str]:
     return (tuple(sorted(alert.geocodes.get("UGC", ()))), alert.identifier)
 
 
-def _last_to_end(alert: CAPAlert) -> tuple[int, float, float, str]:
-    """Ordering for ``max``: the segment in effect longest. No ``ends`` is
-    VTEC's "until further notice", which outlasts any stated end."""
-    ends = parse_instant(alert.ends or "")
+def _sent_at(alert: CAPAlert) -> float:
+    """When the message was sent, 0.0 where the feed gave no usable time."""
     sent = parse_instant(alert.sent)
+    return sent.timestamp() if sent else 0.0
+
+
+def _last_to_end(alert: CAPAlert) -> tuple[float, bool, float, str]:
+    """Ordering for ``max``: the segment in effect longest. No ``ends`` is
+    VTEC's "until further notice", which outlasts any stated end.
+
+    A later product ranks ahead of an earlier one whatever their ends. The
+    segments of one product share ``sent``, so among them this decides
+    nothing; it only keeps an earlier product's message NWS still lists from
+    supplying the content over the product that replaced it.
+    """
+    ends = parse_instant(alert.ends or "")
     return (
+        _sent_at(alert),
         ends is None,
         ends.timestamp() if ends else 0.0,
-        sent.timestamp() if sent else 0.0,
         alert.identifier,
     )
 
@@ -405,6 +416,42 @@ def _content_segment(
     )
 
 
+def _zones(alert: CAPAlert) -> frozenset[str]:
+    return frozenset(alert.geocodes.get("UGC", ()))
+
+
+def _in_effect(messages: list[CAPAlert]) -> list[CAPAlert]:
+    """The messages of one event that still speak for it, in the order given.
+
+    Sharing an id does not make two messages segments of one product. NWS
+    keeps two other kinds listed beside them, and neither belongs in the
+    merged alert (measured on the national feed 2026-12-16: 4 of 65 shared
+    ids, 3 of the first kind and 1 of the second):
+
+    - A message that cancels or upgrades the event for its own zones (VTEC
+      ``CAN`` or ``UPG``). It stays listed for hours past an ``expires``
+      minutes after it was sent. Merged, its zones joined the live alert's
+      area, and on a tie of end times its "has been cancelled" text could
+      become the alert's content. It is left out while any other message of
+      the event is listed; an event with nothing else keeps it, and it ends
+      as it did before.
+    - An earlier product's message whose zones a later product covers in
+      full. The later one replaced it. An earlier message that still holds a
+      zone no later one names is kept: nothing else speaks for that zone.
+    """
+    live = [m for m in messages if not nws_product_replaced(m)] or messages
+    kept: list[CAPAlert] = []
+    for message in live:
+        sent = _sent_at(message)
+        later = frozenset().union(
+            *(_zones(other) for other in live if _sent_at(other) > sent)
+        )
+        zones = _zones(message)
+        if not (zones and zones <= later):
+            kept.append(message)
+    return kept
+
+
 def _merge_segments(
     segments: list[CAPAlert], distances_km: Mapping[str, float | None] | None
 ) -> CAPAlert:
@@ -455,7 +502,9 @@ def merge_nws_segments(alerts: list[CAPAlert], ctx: StageContext) -> list[CAPAle
     """Fold the segments of one VTEC event into one alert (issue #463).
 
     Only VTEC alerts are touched, and only where two or more share an id; the
-    merged alert sits where the event's first segment sat. A non-VTEC product
+    merged alert sits where the event's first segment sat. A message that
+    cancels or upgrades its own zones, or that a later product replaced, is
+    not a segment and is left out first (``_in_effect``). A non-VTEC product
     keeps its per-message id here and is ``collapse_nws_reissues``'s to handle.
     ``ctx.distances_km``, where the provider placed the alerts itself, decides
     which segment's content the merged alert carries.
@@ -470,9 +519,10 @@ def merge_nws_segments(alerts: list[CAPAlert], ctx: StageContext) -> list[CAPAle
         if not _nws_parameter(alert, "VTEC"):
             out.append(alert)
             continue
-        segments = groups.pop(alert.id, None)
-        if segments is None:  # a later segment of an event already emitted
+        listed = groups.pop(alert.id, None)
+        if listed is None:  # a later segment of an event already emitted
             continue
+        segments = _in_effect(listed) if len(listed) > 1 else listed
         out.append(
             segments[0]
             if len(segments) == 1

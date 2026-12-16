@@ -374,3 +374,80 @@ def test_the_store_keeps_every_segments_zones():
     (kept,) = store.process(alerts)
     assert kept.geocodes["UGC"] == ("IDZ015", "IDZ016")
     assert len(kept.segments) == 2
+
+
+# --- messages that share the id without being segments (2026-12-16 feed) ----
+
+VTEC_CAN = "/O.CAN.KBOI.WW.Y.0019.261204T1200Z-261205T1200Z/"
+VTEC_UPG = "/O.UPG.KBOI.WW.Y.0019.261204T1200Z-261205T1200Z/"
+
+
+def _prairie(**kw: Any) -> CAPAlert:
+    return _parse_feature(
+        _feature("ccc", ["IDZ030"], area="Camas Prairie", what="Cancelled.", **kw)
+    )
+
+
+def test_a_cancelled_segment_is_left_out_of_the_area_and_the_segments():
+    # NWS keeps the CAN message listed for hours beside the segments still in
+    # effect. Its zones are no longer under the advisory.
+    cancelled = _prairie(vtec=VTEC_CAN, expires="2026-12-03T12:50:00-07:00")
+    (merged,) = merge_nws_segments([_highlands(), cancelled, _valley()], CTX)
+    assert merged.geocodes["UGC"] == ("IDZ015", "IDZ016")
+    assert "Camas Prairie" not in merged.area_desc
+    assert [s["identifier"] for s in merged.segments] == [
+        _highlands().identifier,
+        _valley().identifier,
+    ]
+    assert merged.expires == _highlands().expires
+
+
+def test_a_cancelled_segment_never_supplies_the_content():
+    # Same end time, and an identifier that sorts after the live segment's:
+    # the tie the cancelled text used to be one sort away from winning.
+    live = _highlands()
+    cancelled = _parse_feature(
+        _feature(
+            "zzz", ["IDZ030"], area="Camas Prairie", what="Cancelled.", vtec=VTEC_CAN
+        )
+    )
+    assert cancelled.ends == live.ends and cancelled.identifier > live.identifier
+    for order in ([live, cancelled], [cancelled, live]):
+        assert merge_nws_segments(order, CTX) == [live]
+
+
+def test_an_upgraded_segment_is_left_out_like_a_cancelled_one():
+    live = _highlands()
+    assert merge_nws_segments([_prairie(vtec=VTEC_UPG), live], CTX) == [live]
+
+
+def test_an_event_with_only_cancelled_messages_keeps_them():
+    # Nothing else speaks for the event, so it reaches the store and ends
+    # there as it did before.
+    first = _prairie(vtec=VTEC_CAN)
+    second = _parse_feature(
+        _feature("ddd", ["IDZ016"], area="Magic Valley", what="Over.", vtec=VTEC_CAN)
+    )
+    (merged,) = merge_nws_segments([first, second], CTX)
+    assert merged.geocodes["UGC"] == ("IDZ016", "IDZ030")
+    assert len(merged.segments) == 2
+
+
+def test_an_earlier_product_a_later_one_covers_is_left_out():
+    # One zone, two products a day apart, both listed: the later replaced the
+    # earlier, even where the earlier claimed a later end.
+    earlier = _highlands(sent="2026-12-02T12:35:00-07:00", ends=None)
+    later = _highlands()
+    for order in ([earlier, later], [later, earlier]):
+        assert merge_nws_segments(order, CTX) == [later]
+
+
+def test_an_earlier_message_holding_a_zone_of_its_own_is_kept():
+    # No later message names its zone, so it still speaks for it. The later
+    # product supplies the content all the same.
+    earlier = _valley(sent="2026-12-02T12:35:00-07:00", ends=None)
+    later = _highlands()
+    (merged,) = merge_nws_segments([earlier, later], CTX)
+    assert merged.geocodes["UGC"] == ("IDZ015", "IDZ016")
+    assert merged.identifier == later.identifier
+    assert merged.ends == later.ends
