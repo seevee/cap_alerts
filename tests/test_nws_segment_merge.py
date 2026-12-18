@@ -451,3 +451,39 @@ def test_an_earlier_message_holding_a_zone_of_its_own_is_kept():
     assert merged.geocodes["UGC"] == ("IDZ015", "IDZ016")
     assert merged.identifier == later.identifier
     assert merged.ends == later.ends
+
+
+def _earlier_prairie() -> CAPAlert:
+    # The prairie's message from the product before: its own identifier, a day
+    # earlier, still listed.
+    return _parse_feature(
+        _feature(
+            "bbb",
+            ["IDZ030"],
+            area="Camas Prairie",
+            what="2 to 4 inches.",
+            sent="2026-12-02T12:35:00-07:00",
+        )
+    )
+
+
+def test_a_zone_a_later_product_cancels_leaves_the_earlier_message_with_it():
+    # Both products listed: the earlier one named the prairie, and the later one
+    # cancels it there while running on in the highlands. The cancellation is
+    # the later word for the prairie, so the earlier message is replaced.
+    earlier, cancelled, live = _earlier_prairie(), _prairie(vtec=VTEC_CAN), _highlands()
+    for order in ([earlier, cancelled, live], [live, cancelled, earlier]):
+        assert merge_nws_segments(order, CTX) == [live]
+
+
+def test_an_event_a_later_product_cancels_everywhere_ends_with_the_cancellation():
+    # The later product cancels the only zone the earlier one named. Nothing
+    # live speaks for the event, so the cancellation reaches the store.
+    earlier, cancelled = _earlier_prairie(), _prairie(vtec=VTEC_CAN)
+    for order in ([earlier, cancelled], [cancelled, earlier]):
+        assert merge_nws_segments(order, CTX) == [cancelled]
+
+
+def test_an_upgrade_replaces_an_earlier_message_for_its_zone():
+    earlier, upgraded, live = _earlier_prairie(), _prairie(vtec=VTEC_UPG), _highlands()
+    assert merge_nws_segments([earlier, upgraded, live], CTX) == [live]
