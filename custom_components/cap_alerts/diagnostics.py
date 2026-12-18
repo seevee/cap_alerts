@@ -475,38 +475,36 @@ def _alert_row(
     against the codes the feed actually published, and they are no
     finer-grained than what the entry is already configured for. ``places``
     is false for an entry that holds a position, which the download redacts:
-    the geocodes, the sender and the identifier (``_WITHHELD_FIELDS``) can each
-    name the place around it, so they are left out.
+    every field named in ``_WITHHELD_FIELDS`` can name the place around it, so
+    the row is built in full and those fields are taken out of it.
     """
-    return _sparse(
-        {
-            "id": alert.id,
-            "entity_id": entity_id,
-            "identifier": alert.identifier if places else "",
-            "event": alert.event,
-            "sender": alert.sender if places else "",
-            "msg_type": alert.msg_type,
-            "status": alert.status,
-            "severity": alert.severity,
-            "severity_normalized": alert.severity_normalized,
-            "phase": alert.phase,
-            "previous_phase": alert.previous_phase,
-            "phase_changed": alert.phase_changed,
-            "lifecycle_status": alert.lifecycle_status,
-            "stale": alert.stale,
-            "is_marine": alert.is_marine,
-            "sent": alert.sent,
-            "onset": alert.onset,
-            "expires": alert.expires,
-            "ends": alert.ends,
-            "has_geometry": bool(alert.geometry_ref),
-            "geocodes": {
-                scheme: list(values) for scheme, values in alert.geocodes.items()
-            }
-            if places
-            else {},
-        }
-    )
+    row = {
+        "id": alert.id,
+        "entity_id": entity_id,
+        "identifier": alert.identifier,
+        "event": alert.event,
+        "sender": alert.sender,
+        "msg_type": alert.msg_type,
+        "status": alert.status,
+        "severity": alert.severity,
+        "severity_normalized": alert.severity_normalized,
+        "phase": alert.phase,
+        "previous_phase": alert.previous_phase,
+        "phase_changed": alert.phase_changed,
+        "lifecycle_status": alert.lifecycle_status,
+        "stale": alert.stale,
+        "is_marine": alert.is_marine,
+        "sent": alert.sent,
+        "onset": alert.onset,
+        "expires": alert.expires,
+        "ends": alert.ends,
+        "has_geometry": bool(alert.geometry_ref),
+        "geocodes": {scheme: list(values) for scheme, values in alert.geocodes.items()},
+    }
+    if not places:
+        for name in _WITHHELD_FIELDS:
+            del row[name]
+    return _sparse(row)
 
 
 def _geometry(
