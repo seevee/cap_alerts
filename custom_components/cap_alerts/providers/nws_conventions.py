@@ -436,20 +436,30 @@ def _in_effect(messages: list[CAPAlert]) -> list[CAPAlert]:
       the event is listed; an event with nothing else keeps it, and it ends
       as it did before.
     - An earlier product's message whose zones a later product covers in
-      full. The later one replaced it. An earlier message that still holds a
-      zone no later one names is kept: nothing else speaks for that zone.
+      full. The later one replaced it. A later message that cancels or
+      upgrades a zone covers it too: it is the later word for that zone, even
+      though it is not kept itself. An earlier message that still holds a zone
+      no later one names is kept: nothing else speaks for that zone.
+
+    When nothing in effect is left, the cancelling and upgrading messages are
+    what the event last said, and they are kept so it ends as it did before.
     """
-    live = [m for m in messages if not nws_product_replaced(m)] or messages
+    replaced = [m for m in messages if nws_product_replaced(m)]
+    live = [m for m in messages if not nws_product_replaced(m)]
     kept: list[CAPAlert] = []
     for message in live:
         sent = _sent_at(message)
         later = frozenset().union(
-            *(_zones(other) for other in live if _sent_at(other) > sent)
+            *(_zones(other) for other in messages if _sent_at(other) > sent)
         )
         zones = _zones(message)
         if not (zones and zones <= later):
             kept.append(message)
-    return kept
+    # kept is empty only when later messages cover every live one, and what
+    # covers the latest live message can only be a cancellation or an
+    # upgrade; with no live message at all, every message is one. Either
+    # way replaced is not empty here.
+    return kept or replaced
 
 
 def _merge_segments(
