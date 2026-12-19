@@ -175,6 +175,102 @@ async def test_reports_provider_scope_and_endpoint(hass):
     assert payload["restore"] == {"seeded_at_boot": 0, "last_saved": None}
 
 
+# A BBK MoWaS alert as the feed publishes it: the sender is the issuing
+# district's station code and the identifier repeats it.
+_PLACE_SENDER = "DE-SL-SLS-W038"
+_PLACE_IDENTIFIER = "mow.DE-SL-SLS-W038-20260904-000"
+_PLACE_CODES = {"UGC": ("NYZ072", "NYC061"), "SAME": ("036061",)}
+_PLACE_STRINGS = ("SLS-W038", "NYZ072", "NYC061", "036061")
+
+
+def _held(provider: str):
+    return make_alert(
+        id="a",
+        provider=provider,
+        event="Flood Warning",
+        identifier=_PLACE_IDENTIFIER,
+        sender=_PLACE_SENDER,
+        geocodes=_PLACE_CODES,
+    )
+
+
+_BY_POSITION = [
+    {CONF_PROVIDER: "nws", CONF_GPS_LOC: "40.7128,-74.006"},
+    {CONF_PROVIDER: "nws", CONF_TRACKER_ENTITY: "device_tracker.phone"},
+    {CONF_PROVIDER: "bbk", CONF_GPS_LOC: "52.52,13.405"},
+    {
+        CONF_PROVIDER: "meteoalarm",
+        CONF_COUNTRY_ENTITY: "sensor.phone_country",
+        CONF_TRACKER_ENTITY: "device_tracker.phone",
+    },
+]
+_BY_POSITION_IDS = ["gps", "tracker", "bbk gps", "meteoalarm fully mobile"]
+
+
+@pytest.mark.parametrize("data", _BY_POSITION, ids=_BY_POSITION_IDS)
+async def test_an_entry_that_holds_a_position_lists_nothing_that_names_the_place(
+    hass, data
+):
+    """The position is redacted, and an alert at it would give it back: its
+    codes name the zone and county, and a BBK sender is the district's
+    station code, repeated in the identifier. MeteoAlarm's fully-mobile mode
+    reports its country source as the scope, but its tracker does the
+    filtering, so it is held to the same rule. The alert is still listed by
+    its id, event and lifecycle."""
+    payload = await _payload(hass, _entry(data, alerts=[_held(data[CONF_PROVIDER])]))
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["id"] == "a" and row["event"] == "Flood Warning"
+    assert not {"geocodes", "identifier", "sender"} & set(row)
+    assert payload["alerts"]["withheld"] == ["geocodes", "identifier", "sender"]
+    (convention_row,) = payload["conventions"]["rows_in_effect"]
+    assert "senders" not in convention_row
+    assert convention_row["sender_count"] == 1
+    dumped = json.dumps(payload)
+    for text in _PLACE_STRINGS:
+        assert text not in dumped
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {CONF_PROVIDER: "nws", CONF_ZONE_ID: "NYZ072"},
+        {CONF_PROVIDER: "eccc", CONF_PROVINCE: "ON"},
+        {CONF_PROVIDER: "meteoalarm", CONF_COUNTRY: "FI"},
+        {CONF_PROVIDER: "bbk", CONF_ZONE_ID: "095640000000"},
+    ],
+    ids=["zone", "province", "country", "bbk district"],
+)
+async def test_an_entry_configured_by_an_area_keeps_its_alerts_place_fields(hass, data):
+    """There the codes and senders say no more than the configuration does,
+    and "my filter matches nothing" is answered against them."""
+    payload = await _payload(hass, _entry(data, alerts=[_held(data[CONF_PROVIDER])]))
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["geocodes"] == {"UGC": ["NYZ072", "NYC061"], "SAME": ["036061"]}
+    assert row["sender"] == _PLACE_SENDER
+    assert row["identifier"] == _PLACE_IDENTIFIER
+    assert "withheld" not in payload["alerts"]
+    (convention_row,) = payload["conventions"]["rows_in_effect"]
+    assert convention_row["senders"] == [_PLACE_SENDER]
+    assert "sender_count" not in convention_row
+
+
+@pytest.mark.parametrize("data", _BY_POSITION, ids=_BY_POSITION_IDS)
+async def test_an_entry_that_holds_a_position_counts_its_prefixes(hass, data):
+    """A geocode prefix is an area code, and on an entry that holds a
+    position it is the position's area. How many are set still shows."""
+    entry = _entry(data, {"geocode_prefixes": ["NYZ072", "NYC061"]})
+
+    payload = await _payload(hass, entry)
+
+    assert payload["filters"]["geocode_prefixes"] == [REDACTED, REDACTED]
+    assert payload["entry"]["options"]["geocode_prefixes"] == REDACTED
+    dumped = json.dumps(payload)
+    for text in ("NYZ072", "NYC061"):
+        assert text not in dumped
+
+
 async def test_reports_the_failure_that_a_recovery_did_not_erase(hass):
     """A dump is read after the fact, so the last failure has to outlive it."""
     entry = _entry(

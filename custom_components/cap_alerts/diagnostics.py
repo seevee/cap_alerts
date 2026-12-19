@@ -18,14 +18,19 @@ ends up in a public issue. GPS coordinates, the tracker entity and the
 MeteoAlarm country-source entity are redacted wherever they appear, including
 inside a provider endpoint built from them and in the last failure message,
 which is scrubbed of anything shaped like a coordinate pair before it is
-reported. Credential keys go through the same list even though no shipped
-provider authenticates today — the first one that does should not have to
-remember this file exists.
+reported. An entry that holds a position (GPS or tracker, whatever mode its
+scope reports) places its alerts by it, and for such an entry the dump also
+leaves out every field that can name the place: the alerts' geocodes, their
+sender and identifier, the senders on each convention row and the values of
+the geocode-prefix filter. Credential keys go through the same list even
+though no shipped provider authenticates today — the first one that does
+should not have to remember this file exists.
 
 Raw alert bodies are left out: they are large, and geometry is already
 externalized (RFC §2.4) for that reason. What each alert contributes is its
 lifecycle — id, phase, timestamps, the sender whose dialect applies — which is
-what a report about a stuck or missing entity turns on.
+what a report about a stuck or missing entity turns on. For an entry that
+holds a position the convention row's key still says which dialect applies.
 """
 
 from __future__ import annotations
@@ -141,6 +146,18 @@ _SCOPE_KEYS: tuple[tuple[str, str], ...] = (
     (CONF_COUNTRY, "country"),
 )
 
+# An entry holding either key places its alerts by a position, whatever mode
+# ``_scope`` reports: MeteoAlarm's fully-mobile mode reports its country
+# source and filters by the tracker it also carries. The position is
+# redacted, and these fields of the alerts it holds would give it back
+# without a lookup: an alert at the position names its zone, county or
+# municipality in its geocodes; a BBK MoWaS sender is the issuing district's
+# station code, which the identifier repeats; and a WMO sender can be a
+# district observatory. The alert's ``id`` stays (a hash), and its ``event``
+# and ``sent`` still identify it.
+_POSITION_KEYS: tuple[str, ...] = (CONF_TRACKER_ENTITY, CONF_GPS_LOC)
+_WITHHELD_FIELDS: tuple[str, ...] = ("geocodes", "identifier", "sender")
+
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: CAPAlertsConfigEntry
@@ -148,7 +165,11 @@ async def async_get_config_entry_diagnostics(
     """Return diagnostics for a config entry."""
     coordinator = entry.runtime_data
     provider = entry.data.get(CONF_PROVIDER, "")
+    scope = _scope(entry.data)
+    by_position = _by_position(entry.data)
     options = entry.options
+    # The prefix filter's values are area codes as well.
+    option_keys = (TO_REDACT | {CONF_GEOCODE_PREFIXES}) if by_position else TO_REDACT
     resolved_config = coordinator.resolved_config
     resolved_options = coordinator.resolved_options
     alerts = list((coordinator.data or {}).values())
@@ -159,9 +180,9 @@ async def async_get_config_entry_diagnostics(
         "entry": {
             "provider": provider,
             "platform_version": PLATFORM_VERSION,
-            "scope": _scope(entry.data),
+            "scope": scope,
             "data": async_redact_data(dict(entry.data), TO_REDACT),
-            "options": async_redact_data(dict(options), TO_REDACT),
+            "options": async_redact_data(dict(options), option_keys),
             # Only what resolution *changed* — tracker → coordinates, country
             # entity → ISO-2, language "auto" → a concrete tag. For an entry
             # with a static location and a pinned language the resolved pair is
@@ -170,7 +191,9 @@ async def async_get_config_entry_diagnostics(
             "resolved": {
                 "from_last_update": coordinator.last_update_success_time is not None,
                 **_resolved_changes(entry.data, resolved_config, "data"),
-                **_resolved_changes(options, resolved_options, "options"),
+                **_resolved_changes(
+                    options, resolved_options, "options", redact=option_keys
+                ),
             },
         },
         "source": {
@@ -223,7 +246,7 @@ async def async_get_config_entry_diagnostics(
         },
         "filters": {
             "exclude_marine": options.get(CONF_EXCLUDE_MARINE, False),
-            "geocode_prefixes": list(options.get(CONF_GEOCODE_PREFIXES) or []),
+            "geocode_prefixes": _prefixes(options, by_position),
             "include_test_messages": options.get(CONF_INCLUDE_TEST_MESSAGES, False),
             "language": {
                 "configured": options.get(CONF_LANGUAGE, "auto"),
@@ -240,11 +263,15 @@ async def async_get_config_entry_diagnostics(
                 if len(alerts) > MAX_ALERT_ROWS
                 else {}
             ),
+            # Present only for an entry that holds a position, so a field
+            # missing from every row reads as held back rather than unsent.
+            **({"withheld": list(_WITHHELD_FIELDS)} if by_position else {}),
             "entries": [
-                _alert_row(a, entity_ids.get(a.id)) for a in alerts[:MAX_ALERT_ROWS]
+                _alert_row(a, entity_ids.get(a.id), places=not by_position)
+                for a in alerts[:MAX_ALERT_ROWS]
             ],
         },
-        "conventions": _conventions(provider, alerts),
+        "conventions": _conventions(provider, alerts, senders=not by_position),
     }
 
 
@@ -267,6 +294,26 @@ def _scope(data: Mapping[str, Any]) -> dict[str, Any]:
     # GDACS with no GPS filter is a fully configured worldwide entry, not a
     # half-configured one.
     return {"mode": "global", "value": None}
+
+
+def _by_position(data: Mapping[str, Any]) -> bool:
+    """Whether the entry places its alerts by a position (GPS or tracker).
+
+    Read off the keys rather than the mode ``_scope`` reports, which puts a
+    country source first even when a tracker does the filtering.
+    """
+    return any(data.get(key) for key in _POSITION_KEYS)
+
+
+def _prefixes(options: Mapping[str, Any], by_position: bool) -> list[str]:
+    """The geocode-prefix filter, or as many redactions for an entry by position.
+
+    A prefix is an area code, and on an entry that holds a position the area
+    is the one the position is in. The count stays, so "the filter is set"
+    is still answered.
+    """
+    prefixes = [str(prefix) for prefix in options.get(CONF_GEOCODE_PREFIXES) or []]
+    return [REDACTED] * len(prefixes) if by_position else prefixes
 
 
 def _feed_source(provider: str, options: Mapping[str, Any]) -> str | None:
@@ -375,16 +422,21 @@ def _nws_endpoints(config: Mapping[str, Any]) -> list[str]:
 
 
 def _resolved_changes(
-    stored: Mapping[str, Any], resolved: Mapping[str, Any], key: str
+    stored: Mapping[str, Any],
+    resolved: Mapping[str, Any],
+    key: str,
+    *,
+    redact: set[str] | frozenset[str] = frozenset(TO_REDACT),
 ) -> dict[str, Any]:
     """``{key: {changed keys}}``, or nothing at all when resolution changed nothing.
 
     Redacted on both sides before comparing, so a resolved GPS still registers
     as a change (the stored mapping has no such key) without the value ever
-    being reproduced.
+    being reproduced. ``redact`` is the set of keys to redact, ``TO_REDACT``
+    unless the caller adds to it.
     """
-    before = async_redact_data(dict(stored), TO_REDACT)
-    after = async_redact_data(dict(resolved), TO_REDACT)
+    before = async_redact_data(dict(stored), redact)
+    after = async_redact_data(dict(resolved), redact)
     changed = {k: v for k, v in after.items() if k not in before or before[k] != v}
     return {key: changed} if changed else {}
 
@@ -409,44 +461,50 @@ def _entity_ids(
     }
 
 
-def _alert_row(alert: CAPAlert, entity_id: str | None) -> dict[str, Any]:
+def _alert_row(
+    alert: CAPAlert, entity_id: str | None, *, places: bool = True
+) -> dict[str, Any]:
     """One alert's identity and lifecycle — no body text, no geometry.
 
     Sparse, the way ``CAPAlert.to_attributes()`` is: an empty or ``False``
     field is a field the feed said nothing about, and printing twenty of them
     per alert buries the handful that carry the answer.
 
-    ``geocodes`` are kept in full: "my prefix filter matches nothing" is only
-    answerable against the codes the feed actually published, and they are no
-    finer-grained than the zone or region the entry is already configured for.
+    ``geocodes`` are kept in full for an entry configured by a zone, a region
+    or a country: "my prefix filter matches nothing" is only answerable
+    against the codes the feed actually published, and they are no
+    finer-grained than what the entry is already configured for. ``places``
+    is false for an entry that holds a position, which the download redacts:
+    every field named in ``_WITHHELD_FIELDS`` can name the place around it, so
+    the row is built in full and those fields are taken out of it.
     """
-    return _sparse(
-        {
-            "id": alert.id,
-            "entity_id": entity_id,
-            "identifier": alert.identifier,
-            "event": alert.event,
-            "sender": alert.sender,
-            "msg_type": alert.msg_type,
-            "status": alert.status,
-            "severity": alert.severity,
-            "severity_normalized": alert.severity_normalized,
-            "phase": alert.phase,
-            "previous_phase": alert.previous_phase,
-            "phase_changed": alert.phase_changed,
-            "lifecycle_status": alert.lifecycle_status,
-            "stale": alert.stale,
-            "is_marine": alert.is_marine,
-            "sent": alert.sent,
-            "onset": alert.onset,
-            "expires": alert.expires,
-            "ends": alert.ends,
-            "has_geometry": bool(alert.geometry_ref),
-            "geocodes": {
-                scheme: list(codes) for scheme, codes in alert.geocodes.items()
-            },
-        }
-    )
+    row = {
+        "id": alert.id,
+        "entity_id": entity_id,
+        "identifier": alert.identifier,
+        "event": alert.event,
+        "sender": alert.sender,
+        "msg_type": alert.msg_type,
+        "status": alert.status,
+        "severity": alert.severity,
+        "severity_normalized": alert.severity_normalized,
+        "phase": alert.phase,
+        "previous_phase": alert.previous_phase,
+        "phase_changed": alert.phase_changed,
+        "lifecycle_status": alert.lifecycle_status,
+        "stale": alert.stale,
+        "is_marine": alert.is_marine,
+        "sent": alert.sent,
+        "onset": alert.onset,
+        "expires": alert.expires,
+        "ends": alert.ends,
+        "has_geometry": bool(alert.geometry_ref),
+        "geocodes": {scheme: list(values) for scheme, values in alert.geocodes.items()},
+    }
+    if not places:
+        for name in _WITHHELD_FIELDS:
+            del row[name]
+    return _sparse(row)
 
 
 def _geometry(
@@ -478,13 +536,18 @@ def _sparse(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _conventions(provider: str, alerts: Sequence[CAPAlert]) -> dict[str, Any]:
+def _conventions(
+    provider: str, alerts: Sequence[CAPAlert], *, senders: bool = True
+) -> dict[str, Any]:
     """The convention rows in effect, and the senders that landed on each.
 
     The first question a per-sender dialect report raises is which row matched,
     and until now the only way to find out was to reproduce the fetch. Rows are
     keyed by source, so a MeteoAlarm entry relaying both MeteoFrance and a
-    default-row member reports two of them.
+    default-row member reports two of them. ``senders`` is false for an entry
+    that holds a position: a row then counts its senders rather than naming
+    them, since a sender can name the place (see ``_POSITION_KEYS``). The key
+    stays, and a per-sender key names a national service.
     """
     senders_by_key: dict[str, set[str]] = {}
     for alert in alerts:
@@ -493,10 +556,14 @@ def _conventions(provider: str, alerts: Sequence[CAPAlert]) -> dict[str, Any]:
     rows = [
         {
             "key": key,
-            "senders": sorted(s for s in senders if s),
+            **(
+                {"senders": sorted(s for s in names if s)}
+                if senders
+                else {"sender_count": sum(1 for s in names if s)}
+            ),
             **_describe(CONVENTIONS.get(key, SourceConventions())),
         }
-        for key, senders in sorted(senders_by_key.items())
+        for key, names in sorted(senders_by_key.items())
     ]
     return {
         "provider_row": {

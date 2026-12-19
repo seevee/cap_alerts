@@ -1650,10 +1650,18 @@ download usually ends up in a public issue, so GPS coordinates, the tracker
 entity and the MeteoAlarm country-source entity are redacted wherever they
 appear. That includes derived values: NWS puts the location into its query
 string, so the endpoint is rendered as `…/alerts/active?point=**REDACTED**`
-rather than reproduced. Credential keys go through the same list even though no
-shipped provider authenticates today. Alert body text and geometry are omitted
-outright — they are large, and geometry is already externalized (§2.4) for that
-reason.
+rather than reproduced. The alerts are covered as well. An entry that holds a
+position (a GPS or tracker key, whatever mode its scope reports, so MeteoAlarm's
+fully-mobile mode counts) lists its alerts without the fields that can name the
+place: the geocodes, since an alert at the position names its zone, county or
+municipality, and the sender and identifier, since a BBK MoWaS sender is the
+district's station code and the identifier repeats it. The alert keeps its id,
+event and timestamps. Each convention row counts its senders instead of naming
+them, and the geocode-prefix filter shows how many prefixes are set, not which.
+Credential keys
+go through the same list even though no shipped provider authenticates today.
+Alert body text and geometry are omitted outright — they are large, and
+geometry is already externalized (§2.4) for that reason.
 
 **Curated, not `as_dict()`.** The common core pattern is
 `{"entry": entry.as_dict(), "data": coordinator.data}`, and both halves are
