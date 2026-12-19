@@ -455,7 +455,11 @@ def _in_effect(messages: list[CAPAlert]) -> list[CAPAlert]:
         zones = _zones(message)
         if not (zones and zones <= later):
             kept.append(message)
-    return kept or replaced or messages
+    # kept is empty only when later messages cover every live one, and what
+    # covers the latest live message can only be a cancellation or an
+    # upgrade; with no live message at all, every message is one. Either
+    # way replaced is not empty here.
+    return kept or replaced
 
 
 def _merge_segments(
