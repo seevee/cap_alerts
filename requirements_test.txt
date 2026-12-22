@@ -24,14 +24,14 @@ pytest-cov==7.1.0
 # Property-based tests over the parsers (tests/test_property_*.py). Pinned
 # exactly: the example database and shrinking behave differently across
 # versions, and a failing example should reproduce the same way in CI.
-hypothesis==6.168.0
+hypothesis==6.177.1
 aiohttp>=3.10,<4
 # The one runtime requirement; the same pin as manifest.json so tests run
 # what Home Assistant installs.
 defusedxml==0.7.1
 
 ruff==0.17.8
-mypy==2.3.1
+mypy==2.5.0
 types-defusedxml>=0.7
 
 # Not used by the integration. scripts/build_zone_dataset.py reads NWS's
