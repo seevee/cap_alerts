@@ -16,28 +16,28 @@ homeassistant==2026.12.3
 # extra pins the versions this core release runs with.
 pytest-homeassistant[bluetooth]==2026.12.3
 
-pytest>=8.0,<10
-pytest-asyncio>=1.0,<2
+pytest>=9.2.0,<10
+pytest-asyncio>=1.5.0,<2
 # Pinned exactly: CI gates on the reported percentage, and coverage's own
 # measurement can shift between minor releases. Configuration is in .coveragerc.
 pytest-cov==7.1.0
 # Property-based tests over the parsers (tests/test_property_*.py). Pinned
 # exactly: the example database and shrinking behave differently across
 # versions, and a failing example should reproduce the same way in CI.
-hypothesis==6.168.0
-aiohttp>=3.10,<4
+hypothesis==6.177.1
+aiohttp>=3.14.5,<4
 # The one runtime requirement; the same pin as manifest.json so tests run
 # what Home Assistant installs.
 defusedxml==0.7.1
 
-ruff==0.16.8
-mypy==2.3.1
-types-defusedxml>=0.7
+ruff==0.17.8
+mypy==2.5.0
+types-defusedxml>=0.7.0.20260504
 
 # Not used by the integration. scripts/build_zone_dataset.py reads NWS's
 # shapefiles with it, and it is here so that the builder's own tests
 # (tests/test_build_zone_dataset.py) run in CI. Without it they skip.
-pyshp>=2.3,<4
+pyshp>=3.2.0,<4
 
 # Changelog generation (ships a prebuilt `git-cliff` binary as a wheel).
 # Regenerate CHANGELOG.md with: git cliff --config cliff.toml --output CHANGELOG.md
