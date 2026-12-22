@@ -1899,10 +1899,10 @@ def test_an_entry_unloaded_keeps_its_record_and_one_removed_gives_it_up():
     store.claim("b", radius_km=0.0, remember=False)
     assert _at(store, *_north(300.0), owner="b", **_LOCAL) == there
     store.as_dict()
-    store.forget("b")
+    assert store.forget("b") is True
     assert len(store) == 1 and store.changed
     assert "b" not in store.as_dict()["in_force"]
-    store.forget("never-there")
+    assert store.forget("never-there") is False
     assert not store.changed
 
 

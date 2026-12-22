@@ -904,6 +904,82 @@ async def test_turning_local_mode_off_keeps_every_record_without_a_time_limit(
     assert sorted(set(service.urls)) == asked
 
 
+async def _local_mode_off(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "local_zones": False}
+    )
+    await hass.async_block_till_done()
+    assert not local_mode(entry.data, entry.options)[0]
+
+
+async def test_removing_an_entry_that_never_used_local_mode_marks_nothing(
+    hass, storage, dataset, service, freezer
+):
+    """Local mode turned off, and then another entry removed: the records
+    belong to no entry in local mode, but the one removed had no part in
+    them, so they stay unmarked and are not deleted."""
+    local = _entry(hass)
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    kept = _other_entry(hass, "nws-by-zone-2", {"provider": "nws", "zone_id": "NYZ072"})
+    await _set_up_all(hass, local, by_zone, kept)
+    await _after_the_save_delay(hass)
+    await _local_mode_off(hass, local)
+    before = _stored(storage)
+
+    await _remove(hass, by_zone)
+
+    assert _stored(storage) == before
+    assert "retired_on" not in before
+    freezer.move_to(dt_util.utcnow() + timedelta(days=3 * 365))
+    await _restarted(hass, kept)
+    assert _stored(storage) == before
+
+
+async def test_an_entry_that_left_local_mode_gives_up_its_record_when_removed(
+    hass, storage, dataset, service
+):
+    """It kept its record in force for its return; removed while another
+    entry is in local mode, it gives the record up and marks nothing."""
+    first = _entry(hass)
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        data={"provider": "nws", "gps_loc": "41.75,-72.75"},
+        options=dict(_OPTIONS),
+        unique_id="nws-local-test-2",
+    )
+    second.add_to_hass(hass)
+    await _set_up(hass, first)
+    await _after_the_save_delay(hass)
+    await _local_mode_off(hass, first)
+    assert first.entry_id in _stored(storage)["in_force"]
+
+    await _remove(hass, first)
+
+    stored = _stored(storage)
+    assert first.entry_id not in stored["in_force"]
+    assert second.entry_id in stored["in_force"]
+    assert "retired_on" not in stored
+
+
+async def test_the_last_entry_with_a_part_in_the_records_marks_them(
+    hass, storage, dataset, service
+):
+    """The entry turned local mode off but still holds its record. When it
+    is removed and no entry is in local mode, it was the last to use the
+    records, so they are marked and go after their time."""
+    local = _entry(hass)
+    by_zone = _other_entry(hass, "nws-by-zone", _BY_ZONE)
+    await _set_up_all(hass, local, by_zone)
+    await _after_the_save_delay(hass)
+    await _local_mode_off(hass, local)
+
+    await _remove(hass, local)
+
+    stored = _stored(storage)
+    assert local.entry_id not in stored["in_force"]
+    assert stored["retired_on"] == _today()
+
+
 async def test_marked_records_are_kept_90_days_then_go_at_the_next_start(
     hass, storage, dataset, service, freezer
 ):

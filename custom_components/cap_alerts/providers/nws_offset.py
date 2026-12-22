@@ -398,14 +398,19 @@ class LockStore:
         with self._guard:
             self._claims.pop(_owner(owner), None)
 
-    def forget(self, owner: str) -> None:
-        """An entry is gone for good: drop its claim and its record in force."""
+    def forget(self, owner: str) -> bool:
+        """An entry is gone for good: drop its claim and its record in force.
+
+        Says whether it held a record in force.
+        """
         with self._guard:
             self._claims.pop(_owner(owner), None)
-            if self._in_force.pop(_owner(owner), None) is not None:
-                self.changed = True
-                if not self._remembering():
-                    self._keep_in_use()
+            if self._in_force.pop(_owner(owner), None) is None:
+                return False
+            self.changed = True
+            if not self._remembering():
+                self._keep_in_use()
+            return True
 
     def seed(
         self,

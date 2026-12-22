@@ -37,8 +37,9 @@ So the file is kept:
 
 * while any entry is in local mode, whether it is loaded or not;
 * without a time limit when local mode is turned off, since it may be turned
-  on again;
-* for ``LOCK_KEEP_DAYS`` after the last entry in local mode is removed,
+  on again, and when an entry that never used local mode is removed;
+* for ``LOCK_KEEP_DAYS`` after the last entry with a part in the file is
+  removed (one in local mode, or one that left it and still holds a record),
   marked with the day. An entry in local mode set up within that time takes
   the records up again and the mark goes. After it, the file is deleted the
   next time the integration starts with no entry in local mode.
@@ -72,7 +73,7 @@ LOCK_SAVE_DELAY: Final = 10  # seconds
 # 20,000 records are a little over a megabyte as written. Nothing longer than
 # this is read, so a wrong or runaway file cannot ask for more memory.
 MAX_LOCK_FILE_BYTES: Final = 8 * 1024 * 1024
-# How long the records are kept after the last entry in local mode is
+# How long the records are kept after the last entry with a part in them is
 # removed: long enough to remove an entry and add it back, or to come back to
 # local mode after a season without it.
 LOCK_KEEP_DAYS: Final = 90
@@ -311,21 +312,29 @@ class LockData:
             if not self._holders:
                 self._locks = None
 
-    async def async_forget(self, entry_id: str, *, last: bool) -> None:
+    async def async_forget(
+        self, entry_id: str, *, was_local: bool, others_local: bool
+    ) -> None:
         """An entry is removed for good.
 
-        Its record in force is given up; the records stay, for an entry
-        added again at the same place. When it was the last entry in local
-        mode, the file is marked with the day and kept ``LOCK_KEEP_DAYS``
-        (``async_drop_if_expired``). A file with no records is not kept.
+        Its record in force is given up, whether the entry is in local mode
+        or has left it: one that left keeps its record for its return
+        (``async_release``). The records stay, for an entry added again at
+        the same place. When no other entry is in local mode, the file is
+        marked with the day and kept ``LOCK_KEEP_DAYS``
+        (``async_drop_if_expired``), but only if this entry had a part in
+        it: it was in local mode, or it still held a record. Removing an
+        entry that never used local mode leaves the file as it was, so local
+        mode only turned off keeps it unmarked. A file with no records is
+        not kept.
         """
         async with self._reading:
             self._holders.discard(entry_id)
             locks = self._locks
             if locks is None:
                 locks = await self._file.async_load()
-            locks.forget(entry_id)
-            if not last:
+            held = locks.forget(entry_id)
+            if others_local or not (was_local or held):
                 await self._file.async_save_now(locks)
                 return
             self._locks = None

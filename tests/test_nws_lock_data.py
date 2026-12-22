@@ -577,6 +577,6 @@ async def test_the_records_in_use_are_never_dropped(hass, path, freezer):
 
 async def test_with_nothing_to_keep_no_file_is_left(hass, path):
     holder = nws_lock_data.LockData(hass)
-    await holder.async_forget("entry-a", last=True)
+    await holder.async_forget("entry-a", was_local=True, others_local=False)
 
     assert not path.exists()

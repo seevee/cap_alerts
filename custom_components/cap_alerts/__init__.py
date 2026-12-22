@@ -248,13 +248,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     was_local = local_mode(entry.data, entry.options)[0]
     still_used = any(local_mode(other.data, other.options)[0] for other in others)
     # The lock records of the entries in local mode (#316), one file for all
-    # of them. An entry that goes gives up its record in force, and the
-    # records stay for an entry added again. With the last of them the file
-    # is marked with the day and kept 90 days (``nws_lock_data.py``).
-    if not still_used:
-        await async_get_lock_data(hass).async_forget(entry.entry_id, last=True)
-    elif was_local:
-        await async_get_lock_data(hass).async_forget(entry.entry_id, last=False)
+    # of them. Every entry that goes gives up its record in force, including
+    # one that has left local mode, and the records stay for an entry added
+    # again. When the last entry with a part in the file goes, it is marked
+    # with the day and kept 90 days; removing an entry that never used local
+    # mode leaves it as it was (``nws_lock_data.py``).
+    await async_get_lock_data(hass).async_forget(
+        entry.entry_id, was_local=was_local, others_local=still_used
+    )
     unused = not still_used and (was_local or not others)
     if unused and await async_remove_zone_data(hass):
         _LOGGER.info("nws: removed the zone data file; no entry uses local mode")
