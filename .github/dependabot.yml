@@ -11,8 +11,16 @@ updates:
   # pytest-homeassistant carry the same version number and must move together
   # (see the comment in requirements_test.txt): check both lines changed
   # before merging.
+  #
+  # Only the exact pins (==) should move. The ranges are loose on purpose: the
+  # floor job in ci.yml installs this file against the oldest core hacs.json
+  # declares, which pins older versions of the same packages. The default
+  # strategy raises a range's lower bound to each new release (#515 asked for
+  # aiohttp>=3.14.5 where homeassistant 2026.9.0 pins 3.14.3), so a range is
+  # left alone while it already allows the new release.
   - package-ecosystem: pip
     directory: /
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
     groups:
