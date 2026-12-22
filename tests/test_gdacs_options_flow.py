@@ -8,7 +8,6 @@ is what a *save* materializes, which no pure-function test can see.
 from __future__ import annotations
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_ALERT_LEVEL,
@@ -16,6 +15,7 @@ from custom_components.cap_alerts.const import (
     CONF_GEOCODE_PREFIXES,
     GDACS_EVENT_TYPES,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

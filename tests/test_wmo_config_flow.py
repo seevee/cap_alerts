@@ -12,7 +12,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_FEED_SOURCE,
@@ -24,6 +23,7 @@ from custom_components.cap_alerts.flows.wmo import (
     _validate_wmo_source,
     _wmo_language_selector,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

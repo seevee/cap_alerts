@@ -81,7 +81,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Test (HA floor)
     # The oldest core hacs.json declares, and the test plugin release that pins
-    # it. Kept here rather than in a requirements file: Dependabot reads every
+    # it. That plugin (pytest-homeassistant-custom-component) is retired, but
+    # its successor in requirements_test.txt starts at 2026.11, so this job
+    # keeps it until the floor gets there. Kept here rather than in a
+    # requirements file: Dependabot reads every
     # requirements*.txt in the root as one manifest and drags both
     # homeassistant pins to a single version (#262). Raise these with hacs.json.
     env:
@@ -103,11 +106,15 @@ jobs:
           test "$declared" = "$HA_FLOOR"
       # The shared test pins, minus the two this job replaces, pytest-cov (the
       # plugin pins its own) and the lint/type/changelog tools it doesn't run.
+      # The habluetooth cap is for the plugin: it patches a name in a fixture
+      # that habluetooth 10 dropped, and nothing else here holds pip back from
+      # the newest (#513).
       - name: Install the floor
         run: |
-          grep -vE '^(homeassistant|pytest-homeassistant-custom-component|pytest-cov|ruff|mypy|types-|git-cliff)' \
+          grep -vE '^(homeassistant|pytest-homeassistant|pytest-cov|ruff|mypy|types-|git-cliff)' \
             requirements_test.txt > floor.txt
           pip install -r floor.txt \
             "homeassistant==$HA_FLOOR" \
-            "pytest-homeassistant-custom-component==$PHCC_FLOOR"
+            "pytest-homeassistant-custom-component==$PHCC_FLOOR" \
+            "habluetooth<10"
       - run: pytest tests -q

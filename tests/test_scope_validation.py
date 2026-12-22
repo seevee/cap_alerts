@@ -423,7 +423,7 @@ async def test_reconfigure_reports_an_unknown_zone_too(
     hass, aioclient_mock, enable_custom_integrations
 ):
     """The same typo is just as wrong on an edit as on setup."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.ha_testing import MockConfigEntry
 
     aioclient_mock.get(f"{_ZONES}?id=OHZ999", text=_zone_collection())
     entry = MockConfigEntry(
@@ -504,7 +504,7 @@ async def test_reconfigure_reports_an_unserved_point_too(
     hass, aioclient_mock, enable_custom_integrations
 ):
     """Moving an entry outside the domain is just as wrong as setting one up."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from tests.ha_testing import MockConfigEntry
 
     aioclient_mock.get(f"{_POINTS}/46.2044,6.1432", status=404)
     entry = MockConfigEntry(

@@ -19,8 +19,9 @@ import json
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.diagnostics import (
+
+from tests.ha_testing import (
+    MockConfigEntry,
     get_diagnostics_for_config_entry,
 )
 

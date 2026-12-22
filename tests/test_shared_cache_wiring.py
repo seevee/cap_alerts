@@ -22,10 +22,6 @@ from typing import Any
 import pytest
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
-    AiohttpClientMockResponse,
-)
 
 from custom_components.cap_alerts.const import (
     BBK_DASHBOARD_URL,
@@ -34,6 +30,10 @@ from custom_components.cap_alerts.const import (
     DOMAIN,
     EVENT_INCIDENT_CREATED,
     EVENT_INCIDENT_REMOVED,
+)
+from tests.ha_testing import (
+    AiohttpClientMockResponse,
+    MockConfigEntry,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"

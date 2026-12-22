@@ -15,7 +15,6 @@ from homeassistant.core import callback
 from homeassistant.helpers.integration_platform import (
     async_process_integration_platforms,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts import logbook
 from custom_components.cap_alerts.const import (
@@ -23,6 +22,7 @@ from custom_components.cap_alerts.const import (
     EVENT_INCIDENT_REMOVED,
     EVENT_INCIDENT_UPDATED,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

@@ -15,13 +15,13 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.core import State
-from pytest_homeassistant_custom_component.common import (
+
+from custom_components.cap_alerts.store import AlertStore
+from tests.ha_testing import (
     MockConfigEntry,
     async_fire_time_changed,
     mock_restore_cache_with_extra_data,
 )
-
-from custom_components.cap_alerts.store import AlertStore
 
 DOMAIN = "cap_alerts"
 FEED = "https://rss.alertready.ca/"

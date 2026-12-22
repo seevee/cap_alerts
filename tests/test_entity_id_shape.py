@@ -16,9 +16,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from homeassistant.core import State, callback
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts import sensor
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 FEED = "https://rss.alertready.ca/"

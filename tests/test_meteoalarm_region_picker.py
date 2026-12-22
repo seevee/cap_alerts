@@ -15,7 +15,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_COUNTRY,
@@ -29,6 +28,7 @@ from custom_components.cap_alerts.flows.meteoalarm import (
     _region_selector,
 )
 from custom_components.cap_alerts.providers import ProviderError
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

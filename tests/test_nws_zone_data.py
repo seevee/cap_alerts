@@ -32,7 +32,6 @@ from unittest.mock import patch
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import DOMAIN
 from custom_components.cap_alerts.providers import nws_zone_data
@@ -50,6 +49,7 @@ from custom_components.cap_alerts.providers.nws_zone_data import (
     zone_data_path,
 )
 from custom_components.cap_alerts.providers.nws_zones import ZoneSet
+from tests.ha_testing import MockConfigEntry
 
 _READ = "custom_components.cap_alerts.providers.nws_zone_data.read_verified"
 

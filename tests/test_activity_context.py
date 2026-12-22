@@ -23,13 +23,13 @@ from homeassistant.components.button import SERVICE_PRESS
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.core import Context, CoreState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import (
+
+from custom_components.cap_alerts.coordinator import AlertsDataUpdateCoordinator
+from tests.ha_testing import (
     MockConfigEntry,
     async_capture_events,
     async_fire_time_changed,
 )
-
-from custom_components.cap_alerts.coordinator import AlertsDataUpdateCoordinator
 
 DOMAIN = "cap_alerts"
 FEED = "https://rss.alertready.ca/"

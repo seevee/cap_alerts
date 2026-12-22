@@ -17,7 +17,6 @@ from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_COUNTRY,
@@ -34,6 +33,7 @@ from custom_components.cap_alerts.const import (
     CONF_ZONE_ID,
     WMO_SOURCE_NAMES,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

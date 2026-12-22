@@ -21,3 +21,6 @@ htmlcov/
 *.probe.jsonl
 # The exception: a sample an evidence page reproduces from is committed.
 !docs/evidence/data/*.jsonl
+# The config directory pytest-homeassistant gives each test's Home Assistant.
+# Core copies its default blueprints in when a test sets up automation.
+tests/testing_config/

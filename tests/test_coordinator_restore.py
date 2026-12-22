@@ -21,10 +21,6 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.cap_alerts.const import (
     DOMAIN,
@@ -35,6 +31,10 @@ from custom_components.cap_alerts.const import (
 )
 from custom_components.cap_alerts.coordinator import AlertsDataUpdateCoordinator
 from custom_components.cap_alerts.store import RECORD_FIELDS
+from tests.ha_testing import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from tests.test_trigger import _arm as _arm_trigger
 
 FEED = "https://rss.alertready.ca/"

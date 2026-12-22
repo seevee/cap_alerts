@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_COUNTRY,
@@ -28,6 +27,7 @@ from custom_components.cap_alerts.const import (
     CONF_ZONE_ID,
 )
 from custom_components.cap_alerts.flows.common import compute_scope_key
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

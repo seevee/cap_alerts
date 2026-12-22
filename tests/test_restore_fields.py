@@ -13,7 +13,6 @@ from datetime import timedelta
 
 import pytest
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.cap_alerts.const import RESTORE_SAVE_DELAY
 from custom_components.cap_alerts.model import CAPAlert
@@ -24,6 +23,7 @@ from custom_components.cap_alerts.store import (
     alert_from_record,
     record_from_alert,
 )
+from tests.ha_testing import async_fire_time_changed
 
 KEY = "cap_alerts.entry1"
 

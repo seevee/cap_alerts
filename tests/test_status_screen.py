@@ -9,11 +9,11 @@ itself and the options-flow surface.
 from __future__ import annotations
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import CONF_INCLUDE_TEST_MESSAGES
 from custom_components.cap_alerts.providers import wants_test_messages
 from custom_components.cap_alerts.providers.cap import admits_status
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

@@ -10,12 +10,12 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts import views as views_mod
 from custom_components.cap_alerts.const import CONF_PROVIDER, CONF_PROVINCE, DOMAIN
 from custom_components.cap_alerts.geometry_store import GeometryStore
 from custom_components.cap_alerts.model import CAPAlert
+from tests.ha_testing import MockConfigEntry
 from tests.test_diagnostics import FEED, _atom, _cap_xml
 
 ENTRY = "01ENTRY"
