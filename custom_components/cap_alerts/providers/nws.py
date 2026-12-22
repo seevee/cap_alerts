@@ -678,10 +678,11 @@ class NWSProvider:
     def places_alerts(self) -> bool:
         """Whether this entry's alerts are placed against its position (#316).
 
-        Read by the entity platform, with ``placement``, without its knowing
-        which provider this is: an entry whose provider places alerts gets a
-        count of nearby alerts and a count of all within the radius beside
-        the count at the position, and a distance on every alert.
+        For the entity platform, with ``placement``, so that an entry whose
+        provider places alerts can be given a count of nearby alerts and a
+        count of all within the radius beside the count at the position, and
+        a distance on every alert, without the platform knowing which
+        provider this is. Nothing reads it yet.
         """
         return self.local is not None
 
