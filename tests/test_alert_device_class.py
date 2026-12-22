@@ -12,10 +12,10 @@ import pytest
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import DOMAIN, INCIDENT_DEVICE_CLASS
 from custom_components.cap_alerts.payload import PAYLOAD_RESERVE
+from tests.ha_testing import MockConfigEntry
 from tests.test_attribute_budget import FEED, _atom, _cap_xml
 
 CAP_URL = "https://cap.example/alert.cap"

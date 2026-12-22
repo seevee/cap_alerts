@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     CONF_EXCLUDE_MARINE,
@@ -24,6 +23,7 @@ from custom_components.cap_alerts.const import (
     GEOSPHERE_LANGUAGES,
 )
 from custom_components.cap_alerts.flows.common import ScopedEntryFlowMixin
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 _TRACKER = "device_tracker.phone"

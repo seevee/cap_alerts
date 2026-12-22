@@ -11,18 +11,21 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
+import pytest
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import selector
 from homeassistant.helpers.automation import DomainSpec
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_component import EntityComponent
 from homeassistant.helpers.trigger import Trigger, make_entity_target_state_trigger
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import (
+
+from tests.ha_testing import (
     MockConfigEntry,
     MockModule,
     MockPlatform,
@@ -33,6 +36,18 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 DEVICE_CLASS = "incident"
+
+
+@pytest.fixture
+def custom_integrations_enabled() -> bool:
+    """Keep ``custom_components`` out of these tests' Home Assistant.
+
+    ``pytest-homeassistant`` loads custom integrations in every ``hass`` unless
+    this says otherwise, and core then warns that it found ``cap_alerts``. Two
+    tests here assert that core logged no warning at all. Nothing asks for this
+    fixture under the older plugin, where they are off unless a test asks.
+    """
+    return False
 
 
 class _Sensor(SensorEntity):
@@ -154,8 +169,9 @@ async def test_a_device_class_trigger_does_not_fire_for_a_sensor_added_severe(ha
         SimpleNamespace(async_get_triggers=async_get_triggers),
     )
     registry = er.async_get(hass)
-    label = "incidents"
-    # A label, so the target can name an entity before it has a state.
+    # A label, so the target can name an entity before it has a state. It is
+    # created first: since 2026.12 the registry refuses one it does not know.
+    label = lr.async_get(hass).async_create("incidents").label_id
     existing = _Sensor("wind_warning", "minor", unique_id="w1")
     arriving = _Sensor("tornado_warning", "severe", unique_id="t1")
     for entity in (existing, arriving):
@@ -236,12 +252,18 @@ async def test_an_integration_outside_core_can_host_an_entity_domain(hass, caplo
     async def platform_setup_entry(hass, entry, async_add_entities) -> None:
         async_add_entities([_Incident()])
 
+    # Neither is a core integration, which is the case being pinned, and core
+    # holds its own to a stricter rule since 2026.11: theirs must return None
+    # from async_setup_entry, where a custom one may still return a boolean.
     mock_integration(
         hass,
         MockModule(domain, async_setup=hub_setup, async_setup_entry=hub_setup_entry),
+        built_in=False,
     )
     mock_integration(
-        hass, MockModule("incident_provider", async_setup_entry=provider_setup_entry)
+        hass,
+        MockModule("incident_provider", async_setup_entry=provider_setup_entry),
+        built_in=False,
     )
     mock_platform(
         hass,

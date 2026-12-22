@@ -18,7 +18,6 @@ import pytest
 from homeassistant.components.repairs import ConfirmRepairFlow
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     ISSUE_ECCC_FEED_SOURCE_PELMOREX,
@@ -33,6 +32,7 @@ from custom_components.cap_alerts.repairs import (
     OptionRepairFlow,
     async_create_fix_flow,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 ALERTREADY = "https://rss.alertready.ca/"

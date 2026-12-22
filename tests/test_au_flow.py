@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     AU_ALERT_LEVEL_ALL,
@@ -25,6 +24,7 @@ from custom_components.cap_alerts.const import (
     CONF_PROVINCE,
     CONF_SCAN_INTERVAL,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 

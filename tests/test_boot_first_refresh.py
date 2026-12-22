@@ -18,15 +18,13 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_UNAVAILABLE
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+
+from custom_components.cap_alerts.const import DOMAIN
+from tests.ha_testing import (
+    AiohttpClientMockResponse,
     MockConfigEntry,
     async_fire_time_changed,
 )
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
-    AiohttpClientMockResponse,
-)
-
-from custom_components.cap_alerts.const import DOMAIN
 from tests.test_activity_context import _bare_coordinator
 from tests.test_coordinator_restore import FEED, _atom
 from tests.test_coordinator_streaming import _count_id, _install_fake_stream

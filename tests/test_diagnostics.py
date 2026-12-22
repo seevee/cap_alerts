@@ -22,10 +22,6 @@ from types import SimpleNamespace
 import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.diagnostics import (
-    get_diagnostics_for_config_entry,
-)
 
 from custom_components.cap_alerts import diagnostics
 from custom_components.cap_alerts.const import (
@@ -48,6 +44,10 @@ from custom_components.cap_alerts.providers.meteoalarm_conventions import (
     METEOFRANCE_SENDER,
 )
 from tests.conftest import make_alert
+from tests.ha_testing import (
+    MockConfigEntry,
+    get_diagnostics_for_config_entry,
+)
 
 DOMAIN = "cap_alerts"
 FEED = "https://rss.alertready.ca/"

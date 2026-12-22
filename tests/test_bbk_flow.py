@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 import voluptuous as vol
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     BBK_LANGUAGES,
@@ -27,6 +26,7 @@ from custom_components.cap_alerts.const import (
     CONF_ZONE_ID,
 )
 from custom_components.cap_alerts.flows.common import ScopedEntryFlowMixin
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 _TRACKER = "device_tracker.phone"

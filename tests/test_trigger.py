@@ -23,13 +23,13 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import trigger as trigger_helper
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_capture_events,
-)
 
 from custom_components.cap_alerts.const import DOMAIN
 from custom_components.cap_alerts.trigger import THRESHOLD_RANK, TRIGGERS
+from tests.ha_testing import (
+    MockConfigEntry,
+    async_capture_events,
+)
 from tests.test_activity_context import (
     FEED,
     SENT,
@@ -658,7 +658,7 @@ def test_the_threshold_axis_is_the_severity_axis():
 
 from datetime import datetime, timedelta, timezone  # noqa: E402
 
-from pytest_homeassistant_custom_component.common import (  # noqa: E402
+from tests.ha_testing import (  # noqa: E402
     async_fire_time_changed,
 )
 

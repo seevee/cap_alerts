@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from homeassistant.helpers.json import json_bytes
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.normalize import normalize_alerts
 from custom_components.cap_alerts.payload import (
@@ -22,6 +21,7 @@ from custom_components.cap_alerts.payload import (
     measure,
     truncate_bytes,
 )
+from tests.ha_testing import MockConfigEntry
 
 DOMAIN = "cap_alerts"
 FEED = "https://rss.alertready.ca/"

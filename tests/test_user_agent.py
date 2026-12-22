@@ -19,7 +19,6 @@ import re
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cap_alerts.const import (
     BBK_DASHBOARD_URL,
@@ -29,6 +28,7 @@ from custom_components.cap_alerts.const import (
     DOMAIN,
     user_agent_for,
 )
+from tests.ha_testing import MockConfigEntry
 
 _INSTANCE_ID = "0123456789abcdef0123456789abcdef"
 _OTHER_ID = "fedcba9876543210fedcba9876543210"

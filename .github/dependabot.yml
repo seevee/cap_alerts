@@ -8,8 +8,9 @@ updates:
       actions:
         patterns: ["*"]
   # Test/lint/typecheck pins in requirements_test.txt. NOTE: homeassistant and
-  # pytest-homeassistant-custom-component must move in lockstep (see the
-  # comment in requirements_test.txt) — verify the pair before merging.
+  # pytest-homeassistant carry the same version number and must move together
+  # (see the comment in requirements_test.txt): check both lines changed
+  # before merging.
   - package-ecosystem: pip
     directory: /
     schedule:
