@@ -9,7 +9,7 @@ streaming) ECCC entry, since the button is provider- and mode-agnostic.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
@@ -28,7 +28,7 @@ FEED = "https://rss.alertready.ca/"
 
 
 def _cap_xml(identifier: str, event: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'

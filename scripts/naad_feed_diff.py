@@ -40,7 +40,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
 
@@ -171,7 +171,7 @@ def compare(new: Feed, old: Feed) -> dict:
 
     gaps = public_actual(old, missing_from_new)
     return {
-        "sampled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "sampled_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "hosts": {
             "new": _host_record(new),
             "old": _host_record(old),

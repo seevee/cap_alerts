@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
@@ -783,7 +783,7 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
             # Recorded for diagnostics, then re-raised untouched — the base
             # coordinator still owns availability, logging, and backoff.
             self.last_update_failure = str(err) or type(err).__name__
-            self.last_update_failure_time = datetime.now(timezone.utc)
+            self.last_update_failure_time = datetime.now(UTC)
             # The unavailable writes that follow are this failure's, not the
             # last successful cycle's.
             self._begin_cycle()
@@ -817,7 +817,7 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
             raise UpdateFailed(
                 str(err), retry_after=self._first_fetch_retry_after()
             ) from err
-        self.last_update_success_time = datetime.now(timezone.utc)
+        self.last_update_success_time = datetime.now(UTC)
         return data
 
     def _first_fetch_retry_after(self) -> float | None:
@@ -990,7 +990,7 @@ class AlertsDataUpdateCoordinator(DataUpdateCoordinator[dict[str, CAPAlert]]):
             fetched=fetched,
         )
         self._scope_changed = False
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._last_reconciled_at = now
         active = {a.id: a for a in alerts}
         if self._store.transitions:

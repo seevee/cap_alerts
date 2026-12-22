@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -278,7 +278,7 @@ def test_absence_terminates_once_expires_has_passed(hass, alert_factory):
     class _Later(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2099, 6, 1, tzinfo=timezone.utc)
+            return datetime(2099, 6, 1, tzinfo=UTC)
 
     with patch("custom_components.cap_alerts.store.datetime", _Later):
         result = store.process([])

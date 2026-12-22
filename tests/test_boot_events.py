@@ -13,7 +13,7 @@ setup of the same entry; the start is the state set to ``running`` and
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -61,7 +61,7 @@ async def _start(hass: HomeAssistant) -> None:
 
 
 def _expire_record(hass_storage, entry, alert_id: str) -> None:
-    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     hass_storage[_key(entry)]["data"]["alerts"][alert_id]["expires"] = past
 
 

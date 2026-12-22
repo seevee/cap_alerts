@@ -90,7 +90,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -794,7 +794,7 @@ def probe_nws(timeout: float) -> Sample:
         seen.add(_nws_alert_id(feature))
         skipped_senders += _nws_feature(sample, feature)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stamp = "%Y-%m-%dT%H:%M:%SZ"
     url: str | None = NWS_HISTORY_URL.format(
         start=(now - NWS_LOOKBACK).strftime(stamp), end=now.strftime(stamp)
@@ -931,7 +931,7 @@ def _bbk_row_expired(expires: object, now: datetime) -> bool:
     except ValueError:
         return False
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = when.replace(tzinfo=UTC)
     return when <= now
 
 
@@ -951,7 +951,7 @@ def probe_bbk(timeout: float, max_bodies: int, workers: int) -> Sample:
     sample = Sample()
     ids: dict[str, str] = {}
     failures: list[str] = []
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for channel in BBK_CHANNELS:
         url = BBK_MAPDATA_URL.format(channel=channel)
         try:
@@ -1140,7 +1140,7 @@ def build_report(
     Each new token lists the first few alert ids that carried it, so the
     reader can open the documents while the feed still has them.
     """
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     lines = [f"Provider feed probe, {today}."]
     for provider, buckets in sorted(drift.items()):
         seen = (witnesses or {}).get(provider, {})

@@ -10,7 +10,7 @@ something happens.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -84,7 +84,7 @@ def test_an_update_and_an_ending_count(bus, alert_factory):
 
 
 def _cap_xml(identifier: str) -> str:
-    expires = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
+    expires = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'

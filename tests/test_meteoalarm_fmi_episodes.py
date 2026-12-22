@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from custom_components.cap_alerts.providers import meteoalarm
 
@@ -160,7 +160,7 @@ async def _poll(provider, *warnings, now):
 
 # 22:00 Finnish time on 08-04: the evening message is in effect and the one
 # taking over at midnight is already published.
-MIDNIGHT_NOW = datetime(2026, 8, 4, 19, tzinfo=timezone.utc)
+MIDNIGHT_NOW = datetime(2026, 8, 4, 19, tzinfo=UTC)
 
 
 def _midnight_pair() -> tuple[dict, dict]:
@@ -214,7 +214,7 @@ async def test_midnight_split_id_survives_the_handover():
         first,
         second,
         regions=["FI036"],
-        now=datetime(2026, 8, 5, 6, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 5, 6, tzinfo=UTC),
     )
     assert [a.id for a in both] == [a.id for a in after]
 
@@ -252,7 +252,7 @@ async def test_two_same_day_advisories_stay_two_entities():
             uid="wind-night",
         ),
         regions=["FI809"],
-        now=datetime(2026, 8, 6, 9, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 6, 9, tzinfo=UTC),
     )
     assert len(alerts) == 2
     assert [(a.onset, a.expires) for a in alerts] == [
@@ -290,7 +290,7 @@ async def test_three_same_day_runs_mint_three_distinct_ids():
             for i, (onset, expires) in enumerate(windows)
         ),
         regions=["FI809"],
-        now=datetime(2026, 8, 6, 4, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 6, 4, tzinfo=UTC),
     )
     assert [(a.onset, a.expires) for a in alerts] == windows
     assert len({a.id for a in alerts}) == 3
@@ -312,7 +312,7 @@ async def test_a_real_window_gap_stays_two_entities():
             regions=("FI036",),
         ),
         regions=["FI036"],
-        now=datetime(2026, 8, 5, 19, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 5, 19, tzinfo=UTC),
     )
     assert len(alerts) == 2
     assert len({a.id for a in alerts}) == 2
@@ -456,7 +456,7 @@ def _wind(onset: str, expires: str, uid: str) -> dict:
 
 def _local(hour: int, minute: int = 0) -> datetime:
     """A poll time on 2026-08-06, given in Finnish local time (UTC+3)."""
-    return datetime(2026, 8, 6, hour - 3, minute, tzinfo=timezone.utc)
+    return datetime(2026, 8, 6, hour - 3, minute, tzinfo=UTC)
 
 
 MORNING = _wind("09:00", "12:00", "morning")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .const import (
@@ -255,7 +255,7 @@ class AlertStore:
         incoming = {a.id: a for a in alerts}
         active: dict[str, CAPAlert] = {}
         result: list[CAPAlert] = []
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Age out tombstones before they are read, not after, so an ending the
         # store has stopped defending cannot suppress one more cycle on the
@@ -909,5 +909,5 @@ def _parse_iso(value: str) -> datetime | None:
     except (TypeError, ValueError):
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt

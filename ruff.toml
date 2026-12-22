@@ -14,6 +14,17 @@
 #
 # Formatting is `ruff format` with defaults; nothing here touches it.
 
+# Stated for the same reason the selection is: left out, ruff assumes a
+# version of its own and that changed under us too. 0.17 moved it from 3.10 to
+# 3.11, which switched on three selected rules that only apply from 3.11 and
+# reported 122 places in code that had not changed.
+#
+# Every supported core needs Python 3.14 (2026.9.0 asks for >=3.14.2), so py314
+# would be the accurate value. It is one lower on purpose: at py314 the
+# formatter drops the parentheses from `except (A, B):` in 18 files, the lint
+# result is the same at both, and that rewrite is its own change.
+target-version = "py313"
+
 [lint]
 select = [
     # The pre-0.16 default, kept so nothing previously enforced is dropped:
@@ -139,3 +150,12 @@ select = [
     "YTT101", "YTT102", "YTT103", "YTT201", "YTT202", "YTT203", "YTT204",
     "YTT301", "YTT302", "YTT303",
 ]
+
+# Selected above as part of the captured default, switched off here with the
+# reason. FURB162 rewrites `fromisoformat(value.replace("Z", "+00:00"))` to
+# `fromisoformat(value)`, and ruff marks its own fix unsafe. The two differ on
+# malformed input: a date with a zone and no time (`2026-05-12Z`, a valid
+# xs:date) parses to midnight today and is refused by the plain call, and a
+# `Z` standing where the `T` belongs goes the other way. Those calls read
+# feed timestamps, so they stay as they are.
+ignore = ["FURB162"]

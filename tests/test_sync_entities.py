@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC
 from typing import Any, ClassVar
 
 from custom_components.cap_alerts import sensor
@@ -131,9 +132,9 @@ def test_count_sensor_state_stays_the_total_with_a_breakdown_alongside(alert_fac
     that changing the state's meaning is off the table — templates already key
     off the total.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     soon = (now + timedelta(hours=6)).isoformat()
     earlier = (now - timedelta(hours=6)).isoformat()
 

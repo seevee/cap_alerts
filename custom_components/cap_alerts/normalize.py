@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
 
@@ -38,7 +38,7 @@ def normalize_alerts(alerts: list[CAPAlert], entry_id: str = "") -> list[CAPAler
     that share a provider don't evict one another's geometry from the shared
     store. Defaults to "" for callers that don't externalize geometry.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return [_normalize(a, now, entry_id) for a in alerts]
 
 
@@ -196,7 +196,7 @@ def _parse_iso(value: str) -> datetime | None:
     except (TypeError, ValueError):
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt
 
 

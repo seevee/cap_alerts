@@ -10,7 +10,7 @@ filters the authority feed needs, and the two pins.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +75,7 @@ _TL_BUCKET_TEST = (
 _TH_MIRROR_URL = "https://severeweather.wmo.int/v2/cap-alerts/th-tmd-en/rss.xml"
 _TMD_FEED_URL = "https://www.tmd.go.th/en/api/xml/CAP"
 _TMD_CAP_URL = "https://www.tmd.go.th/uploads/CAP/en/CAPTMD20261012165615_2.xml"
-_TMD_CAPTURED_AT = datetime(2026, 10, 12, 14, 0, tzinfo=timezone.utc)
+_TMD_CAPTURED_AT = datetime(2026, 10, 12, 14, 0, tzinfo=UTC)
 
 _ID_1 = "urn:wmo:mx-smn:2026:001"
 _ID_2 = "urn:wmo:mx-smn:2026:002"
@@ -207,7 +207,7 @@ _CAP_RSS_NS = (
 
 def test_parse_feed_links_skips_expired_items():
     """Items whose cap:expires is in the past are dropped before CAP fetch."""
-    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)
     links = _parse_feed_links(_CAP_RSS_NS, now=now)
     # Expired item dropped; live + missing-expires (fail-open) kept.
     assert links == ["https://x/live.xml", "https://x/noexp.xml"]
@@ -215,7 +215,7 @@ def test_parse_feed_links_skips_expired_items():
 
 def test_parse_feed_links_keeps_all_before_expiry():
     """When the cutoff precedes every expiry, all linked items are kept."""
-    now = datetime(2026, 5, 24, 0, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 24, 0, 0, 0, tzinfo=UTC)
     links = _parse_feed_links(_CAP_RSS_NS, now=now)
     assert links == [
         "https://x/expired.xml",
@@ -241,7 +241,7 @@ _CAP_RSS_BE = (
 def test_parse_feed_links_drops_expired_buddhist_era_item():
     """A BE expiry whose Gregorian date is past is dropped before CAP fetch."""
     # 2568 → 2025; cutoff 2026-05-25 is after the corrected 2025-05-25 expiry.
-    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)
     links = _parse_feed_links(_CAP_RSS_BE, now=now)
     assert links == ["https://x/be-live.xml"]
 
@@ -249,7 +249,7 @@ def test_parse_feed_links_drops_expired_buddhist_era_item():
 def test_parse_feed_links_keeps_live_buddhist_era_item():
     """A BE expiry whose Gregorian date is still future is kept."""
     # 2600 → 2057, comfortably after the cutoff.
-    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)
     links = _parse_feed_links(_CAP_RSS_BE, now=now)
     assert "https://x/be-live.xml" in links
 
@@ -793,7 +793,7 @@ _MULTILANG_RSS = (
 
 @pytest.mark.asyncio
 async def test_fetch_honours_language_option(monkeypatch):
-    _pin_clock(monkeypatch, datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc))
+    _pin_clock(monkeypatch, datetime(2026, 8, 1, 12, 0, tzinfo=UTC))
     session = StubSession(
         {
             "https://severeweather.wmo.int/v2/cap-alerts/cn-cma-xx/rss.xml": (
@@ -816,7 +816,7 @@ async def test_fetch_honours_language_option(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_fetch_without_language_option_is_unchanged(monkeypatch):
-    _pin_clock(monkeypatch, datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc))
+    _pin_clock(monkeypatch, datetime(2026, 8, 1, 12, 0, tzinfo=UTC))
     session = StubSession(
         {
             "https://severeweather.wmo.int/v2/cap-alerts/cn-cma-xx/rss.xml": (
@@ -913,7 +913,7 @@ async def test_bucket_expired_body_dropped_before_store():
 
 
 def test_doc_is_live_fails_open_without_a_parseable_expiry():
-    now = datetime(2026, 5, 12, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 12, 12, 0, tzinfo=UTC)
     live = _parse_cap_alert(_fixture("wmo_cap_1.xml"))
     assert live is not None and _wmo_mod._doc_is_live(live, now)
     no_expiry = _parse_cap_alert(
@@ -1365,7 +1365,7 @@ async def test_async_any_feed_available(responses: dict[str, Any], expected: boo
 # Index cost (issues #304 and #309)
 # ---------------------------------------------------------------------------
 
-_T0 = datetime(2026, 5, 12, 12, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 5, 12, 12, 0, tzinfo=UTC)
 _MIRROR_STAMP = "Tue, 12 May 2026 11:58:00 GMT"
 
 

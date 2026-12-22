@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -296,12 +296,12 @@ def test_normalize_phase_stays_in_vocabulary(msg_type):
     assert _normalize_phase(msg_type) in {"new", "update", "cancel"}
 
 
-NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 # ``st.datetimes`` takes naive bounds by contract and attaches the zone itself.
 expiries = st.datetimes(
     min_value=datetime(2000, 1, 1),  # noqa: DTZ001
     max_value=datetime(2050, 1, 1),  # noqa: DTZ001
-    timezones=st.just(timezone.utc),
+    timezones=st.just(UTC),
 )
 tokens = st.sampled_from(["", "ended", "cancelled", "active", "final"])
 

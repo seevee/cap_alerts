@@ -10,7 +10,7 @@ import weakref
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from xml.etree.ElementTree import Element
 
@@ -269,7 +269,7 @@ def repository_url_candidates(sent: str, identifier: str) -> list[str]:
         return urls
     if parsed.tzinfo is None:
         return urls
-    utc_day = parsed.astimezone(timezone.utc).strftime("%Y-%m-%d")
+    utc_day = parsed.astimezone(UTC).strftime("%Y-%m-%d")
     if utc_day != sent[:10]:
         urls.append(repository_url(sent, identifier, day=utc_day))
     return urls

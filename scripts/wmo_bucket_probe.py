@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from xml.etree import ElementTree as ET
 
 REGISTRY = "https://severeweather.wmo.int/v2/json/sources.json"
@@ -58,7 +58,7 @@ def parse_iso(value: str) -> datetime | None:
         dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def probe(folder: str, bodies: int) -> dict:
@@ -87,7 +87,7 @@ def probe(folder: str, bodies: int) -> dict:
     row["last_build"] = root.findtext("channel/lastBuildDate")
     items = list(root.iter("item"))
     row["items"] = len(items)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for item in items[:bodies]:
         link = (item.findtext("link") or "").strip()
         guid = (item.findtext("guid") or "").strip()

@@ -13,7 +13,7 @@ suite happens to run.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -29,7 +29,7 @@ STORM = "3; Thunderstorm"
 
 # Mid-afternoon on 2026-08-03: the 08-03 window is in effect and the 08-04 one
 # is already published, which live sampling shows is the normal steady state.
-NOW = datetime(2026, 8, 3, 16, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 3, 16, 30, tzinfo=UTC)
 
 
 def _bulletin(
@@ -154,7 +154,7 @@ async def test_episode_merged_id_is_window_free():
     second_only = await _fetch(
         _bulletin(day="2026-08-04"),
         regions=["FR101"],
-        now=datetime(2026, 8, 4, 10, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 4, 10, tzinfo=UTC),
     )
     assert both[0].id == second_only[0].id
 
@@ -189,7 +189,7 @@ async def test_run_after_a_skipped_day_keeps_its_id_when_the_first_finishes():
         )
 
     _, second = await poll(NOW)
-    (alone,) = await poll(datetime(2026, 8, 4, 6, tzinfo=timezone.utc))
+    (alone,) = await poll(datetime(2026, 8, 4, 6, tzinfo=UTC))
     assert alone.id == second.id
     assert alone.onset == "2026-08-05T00:00:00+02:00"
 

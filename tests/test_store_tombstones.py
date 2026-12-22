@@ -10,7 +10,7 @@ ECCC streaming, for as long as the source kept the record (see
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -172,7 +172,7 @@ def test_a_tombstone_ages_out_after_the_idle_ttl(hass, alert_factory):
     assert _events(hass) == ["incident_removed"]
 
     store._tombstones["a"] = (
-        datetime.now(timezone.utc) - TOMBSTONE_IDLE_TTL - timedelta(minutes=1)
+        datetime.now(UTC) - TOMBSTONE_IDLE_TTL - timedelta(minutes=1)
     )
     store.process(ended)
 
@@ -196,10 +196,10 @@ def test_suppressing_a_duplicate_refreshes_the_tombstone(hass, alert_factory):
 
     # Just inside the window, so this cycle suppresses — and restamps.
     store._tombstones["a"] = (
-        datetime.now(timezone.utc) - TOMBSTONE_IDLE_TTL + timedelta(minutes=1)
+        datetime.now(UTC) - TOMBSTONE_IDLE_TTL + timedelta(minutes=1)
     )
     store.process(ended)
-    assert datetime.now(timezone.utc) - store._tombstones["a"] < timedelta(minutes=1)
+    assert datetime.now(UTC) - store._tombstones["a"] < timedelta(minutes=1)
 
     assert _events(hass) == ["incident_removed"]
 
@@ -216,7 +216,7 @@ def test_tombstones_are_pruned_once_the_record_stops_arriving(hass, alert_factor
     assert "a" in store._tombstones
 
     store._tombstones["a"] = (
-        datetime.now(timezone.utc) - TOMBSTONE_IDLE_TTL - timedelta(minutes=1)
+        datetime.now(UTC) - TOMBSTONE_IDLE_TTL - timedelta(minutes=1)
     )
     store.process([])
 

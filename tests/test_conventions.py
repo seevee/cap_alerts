@@ -1,7 +1,7 @@
 """Convention table resolution and predicates (issue #82)."""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -142,7 +142,7 @@ def test_stages_pass_foreign_senders_through_untouched(alert_factory, sender):
     conventions = conventions_for("meteoalarm", sender)
     alerts = [alert_factory(provider="meteoalarm", sender="dwd@dwd.de")]
     ctx = StageContext(
-        now=datetime(2026, 8, 5, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 5, tzinfo=UTC),
         wanted_regions=frozenset({"DE123"}),
     )
     for run in conventions.stages_at("explode") + conventions.stages_at("merge"):
@@ -153,7 +153,7 @@ def test_episode_claim_outlives_its_window_by_one_poll():
     # The alert store needs one poll to see a finished run's id absent and end
     # it, so the claim is still held in the first poll after its window.
     key = ("sender", "1", "FI809")
-    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    hour = [datetime(2026, 8, 6, h, tzinfo=UTC) for h in range(6)]
     claims = EpisodeClaims()
     claims.begin(hour[0])
     claims.add(key, EpisodeClaim("later", hour[3], hour[5]))
@@ -182,7 +182,7 @@ def _claims_with_two(hour: list[datetime]) -> EpisodeClaims:
 def test_episode_claims_round_trip():
     # What a restart carries over: the same claims under the same keys, in
     # plain JSON values, and nothing at all when nothing is remembered.
-    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    hour = [datetime(2026, 8, 6, h, tzinfo=UTC) for h in range(6)]
     assert EpisodeClaims().export() == {}
 
     exported = _claims_with_two(hour).export()
@@ -202,7 +202,7 @@ def test_restored_claims_age_from_the_saved_poll():
     # clock: a claim that closed during the downtime is held for the first
     # poll, the one in which the store ends the alert it restored, and gone
     # at the second.
-    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    hour = [datetime(2026, 8, 6, h, tzinfo=UTC) for h in range(6)]
     key = ("sender", "1", "FI809")
     restored = EpisodeClaims()
     restored.load(_claims_with_two(hour).export())  # saved at hour 1
@@ -225,7 +225,7 @@ def test_restored_claims_age_from_the_saved_poll():
     ],
 )
 def test_unreadable_claims_load_nothing(state):
-    hour = [datetime(2026, 8, 6, h, tzinfo=timezone.utc) for h in range(6)]
+    hour = [datetime(2026, 8, 6, h, tzinfo=UTC) for h in range(6)]
     claims = _claims_with_two(hour)
     before = claims.export()
     with pytest.raises((KeyError, TypeError, ValueError)):

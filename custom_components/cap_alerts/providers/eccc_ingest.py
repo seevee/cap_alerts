@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
@@ -222,7 +222,7 @@ class NAADIngest:
         ages out; an identifier that never aged out would stay "seen" for the
         life of the entry.
         """
-        now_text = datetime.now(timezone.utc).isoformat()
+        now_text = datetime.now(UTC).isoformat()
         for doc in docs:
             if doc.identifier:
                 self._seen[doc.identifier] = doc.sent or now_text
@@ -237,7 +237,7 @@ class NAADIngest:
         # live set stays bounded and superseded/expired docs age out. The seen
         # set follows the same clock, since the repository it guards fetches
         # from holds the same window.
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+        cutoff = datetime.now(UTC) - timedelta(hours=48)
         stale = [
             identifier
             for identifier, doc in self._live_docs.items()
@@ -268,7 +268,7 @@ class NAADIngest:
             # Stamped before the fetch, and whether or not it succeeds: what the
             # reconnect throttle has to bound is the ~7 MB transfer, which a
             # failing feed costs just the same.
-            self._last_backfill_at = datetime.now(timezone.utc)
+            self._last_backfill_at = datetime.now(UTC)
             try:
                 async with asyncio.timeout(self._host.timeout):
                     docs = await provider.async_fetch_docs(
@@ -290,7 +290,7 @@ class NAADIngest:
                 list(self._live_docs.values()), **self._build_kwargs(config, options)
             )
             data = await self._host.async_apply(alerts, fetched=True)
-        self.last_update_success_time = datetime.now(timezone.utc)
+        self.last_update_success_time = datetime.now(UTC)
         return data
 
     async def async_ingest_docs(self, docs: list[CAPDoc]) -> None:
@@ -334,12 +334,12 @@ class NAADIngest:
         being recovered.
         """
         last = self._last_backfill_at
-        if last is not None and datetime.now(timezone.utc) - last < timedelta(
+        if last is not None and datetime.now(UTC) - last < timedelta(
             seconds=NAAD_STREAM_BACKFILL_MIN_INTERVAL_S
         ):
             _LOGGER.debug(
                 "ECCC: skipping reconnect backfill; one ran %.0fs ago (floor %ds)",
-                (datetime.now(timezone.utc) - last).total_seconds(),
+                (datetime.now(UTC) - last).total_seconds(),
                 NAAD_STREAM_BACKFILL_MIN_INTERVAL_S,
             )
             return
@@ -417,7 +417,7 @@ class NAADIngest:
             for identifier, count in self._repository_attempts.items()
             if identifier in in_window
         }
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+        cutoff = datetime.now(UTC) - timedelta(hours=48)
         return [
             (sender, identifier, sent)
             for sender, identifier, sent in references

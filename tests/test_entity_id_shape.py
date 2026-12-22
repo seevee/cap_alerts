@@ -11,7 +11,7 @@ rather than in a bug report about a broken dashboard.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from homeassistant.core import State, callback
@@ -25,7 +25,7 @@ FEED = "https://rss.alertready.ca/"
 
 
 def _cap_xml(identifier: str, event: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from datetime import datetime, timezone, tzinfo
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -96,7 +96,7 @@ def _is_error(body: Any) -> bool:
 
 def _epoch(value: Any) -> str:
     try:
-        return datetime.fromtimestamp(int(value), timezone.utc).isoformat()
+        return datetime.fromtimestamp(int(value), UTC).isoformat()
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 
@@ -111,7 +111,7 @@ def _iso(value: Any, naive_tz: tzinfo) -> str:
         return ""
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=naive_tz)
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _local(value: Any) -> str:
@@ -122,7 +122,7 @@ def _local(value: Any) -> str:
         )
     except ValueError:
         return _iso(value, _VIENNA)
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _int(*values: Any) -> int | None:
@@ -239,7 +239,7 @@ def _build_alert(
         scope="Public",
         category="Met",
         severity=GEOSPHERE_LEVEL_SEVERITY.get(level or 0, ""),
-        sent=_iso(props.get("create"), timezone.utc),
+        sent=_iso(props.get("create"), UTC),
         effective=onset,
         onset=onset,
         expires=_epoch(raw.get("end")) or _local(props.get("end")),

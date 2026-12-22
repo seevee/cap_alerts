@@ -258,7 +258,7 @@ def _well_inside(zones: ZoneSet, key: tuple[str, str], lat: float, lon: float) -
 
 def probe_file(now: dt.datetime | None = None) -> Path:
     """Where a run keeps the points that differ, named so that git ignores it."""
-    stamp = (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    stamp = (now or dt.datetime.now(dt.UTC)).strftime("%Y%m%dT%H%M%SZ")
     return Path(f"nws-zone-parity-probe-{stamp}.jsonl")
 
 
@@ -372,9 +372,7 @@ def check(
             _keep(
                 save,
                 {
-                    "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(
-                        timespec="seconds"
-                    ),
+                    "checked_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
                     "point": [lat, lon],
                     "radius_km": radius,
                     "min_hold_km": MIN_HOLD_KM,

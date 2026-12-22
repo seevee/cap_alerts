@@ -656,7 +656,7 @@ def test_the_threshold_axis_is_the_severity_axis():
 # The timed trigger (#326): a timer per alert on onset
 # ---------------------------------------------------------------------------
 
-from datetime import datetime, timedelta, timezone  # noqa: E402
+from datetime import UTC, datetime, timedelta  # noqa: E402
 
 from tests.ha_testing import (  # noqa: E402
     async_fire_time_changed,
@@ -736,7 +736,7 @@ async def _arm_timed(hass, entry, trigger: str, **options) -> list:
     return fired
 
 
-NOW = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 
 
 @pytest.mark.asyncio
@@ -807,8 +807,8 @@ async def test_starts_honours_an_offset_before(
 @pytest.mark.parametrize(
     ("onset", "offset_type"),
     [
-        (datetime(9999, 12, 31, 23, 30, tzinfo=timezone.utc), "after"),
-        (datetime(1, 1, 1, 0, 30, tzinfo=timezone.utc), "before"),
+        (datetime(9999, 12, 31, 23, 30, tzinfo=UTC), "after"),
+        (datetime(1, 1, 1, 0, 30, tzinfo=UTC), "before"),
     ],
 )
 async def test_starts_survives_an_onset_the_offset_carries_off_the_calendar(

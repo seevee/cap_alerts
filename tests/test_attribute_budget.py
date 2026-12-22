@@ -7,7 +7,7 @@ which field pays when a serialized alert doesn't fit.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from homeassistant.helpers.json import json_bytes
@@ -324,7 +324,7 @@ def test_normalization_keeps_the_full_text_the_source_sent(alert_factory):
 
 
 def _cap_xml(description: str, description_alt: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'
