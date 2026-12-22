@@ -27,7 +27,7 @@ import ssl
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 STREAM_HOST = "streaming.alertready.ca"
 STREAM_PORT = 8443
@@ -143,7 +143,7 @@ async def watch_stream(duration: int) -> None:
                 chunk = await asyncio.wait_for(
                     reader.read(65536), timeout=max(1, deadline - loop.time())
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 break
             if not chunk:
                 print("   EOF")
@@ -175,7 +175,7 @@ async def watch_stream(duration: int) -> None:
 async def handle_doc(
     doc_str: str, seen_ref_ids: set[str], heartbeats: int, printed_raw: bool
 ) -> None:
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
     try:
         root = ET.fromstring(doc_str)
     except ET.ParseError as err:
@@ -232,7 +232,7 @@ async def main() -> int:
     parser.add_argument("--skip-index", action="store_true")
     args = parser.parse_args()
     print(
-        f"probe start {datetime.now(timezone.utc).isoformat(timespec='seconds')} UA={USER_AGENT}"
+        f"probe start {datetime.now(UTC).isoformat(timespec='seconds')} UA={USER_AGENT}"
     )
     if not args.skip_index:
         await asyncio.to_thread(check_index, args.index_samples)

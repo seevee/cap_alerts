@@ -12,7 +12,7 @@ entry; ``hass_storage`` survives it the way ``.storage/`` survives a reboot.
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -40,7 +40,7 @@ from tests.test_trigger import _arm as _arm_trigger
 FEED = "https://rss.alertready.ca/"
 CAP_URL = "https://cap.example/restore.cap"
 # Pinned, like ``sent``: a value recomputed per serving would read as a change.
-EXPIRES = datetime(2099, 1, 1, tzinfo=timezone.utc)
+EXPIRES = datetime(2099, 1, 1, tzinfo=UTC)
 INCIDENT_EVENTS = (
     EVENT_INCIDENT_CREATED,
     EVENT_INCIDENT_UPDATED,
@@ -296,7 +296,7 @@ async def test_an_alert_expired_while_down_is_removed_with_its_fields(
 ):
     entry, alert_id = await _setup_with_saved_alert(hass, aioclient_mock)
     await _unload(hass, entry)
-    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     record = hass_storage[_key(entry)]["data"]["alerts"][alert_id]
     record["expires"] = past
     saved_event = record["event"]
@@ -485,7 +485,7 @@ async def test_a_coordinator_without_a_restore_store_persists_nothing():
     """The constructor default, which every directly built coordinator gets."""
     coordinator = object.__new__(AlertsDataUpdateCoordinator)
     coordinator._restore_store = None
-    coordinator._last_reconciled_at = datetime.now(timezone.utc)
+    coordinator._last_reconciled_at = datetime.now(UTC)
     coordinator.data = {}
 
     await coordinator.async_restore()

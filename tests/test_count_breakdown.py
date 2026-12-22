@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from custom_components.cap_alerts.normalize import count_by_onset
 
-NOW = datetime(2026, 8, 5, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 5, 12, 0, tzinfo=UTC)
 
 
 def test_future_onset_counts_as_upcoming(alert_factory):

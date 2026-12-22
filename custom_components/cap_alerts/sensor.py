@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Set as AbstractSet
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -194,7 +194,7 @@ class CountSensor(_CAPAlertsEntity):
         the feed to restate it.
         """
         alerts = list((self.coordinator.data or {}).values())
-        active, upcoming = count_by_onset(alerts, datetime.now(timezone.utc))
+        active, upcoming = count_by_onset(alerts, datetime.now(UTC))
         return {"active": active, "upcoming": upcoming}
 
 

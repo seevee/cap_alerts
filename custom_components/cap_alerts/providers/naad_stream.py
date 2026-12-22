@@ -282,7 +282,7 @@ class NAADStreamClient:
                 chunk = await asyncio.wait_for(
                     reader.read(_READ_CHUNK), timeout=self._heartbeat_timeout_s
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self._logger.debug(
                     "NAAD stream: no data within %ss; reconnecting",
                     self._heartbeat_timeout_s,

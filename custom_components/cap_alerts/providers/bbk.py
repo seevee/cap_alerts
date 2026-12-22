@@ -79,7 +79,7 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
 
@@ -209,7 +209,7 @@ def _is_expired(expires: str, now: datetime) -> bool:
     except ValueError:
         return False
     if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = expires_at.replace(tzinfo=UTC)
     return expires_at <= now
 
 
@@ -217,7 +217,7 @@ def _live_entries(
     entries: Sequence[_IndexEntry], now: datetime | None = None
 ) -> list[_IndexEntry]:
     """De-duplicate by id (the mapData union can repeat one) and drop expired rows."""
-    cutoff = now or datetime.now(timezone.utc)
+    cutoff = now or datetime.now(UTC)
     seen: set[str] = set()
     live: list[_IndexEntry] = []
     for entry in entries:

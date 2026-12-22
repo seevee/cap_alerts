@@ -16,7 +16,7 @@ builds fine and then fails to serialize.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -156,8 +156,8 @@ async def _payload(hass, entry) -> dict:
 async def test_reports_provider_scope_and_endpoint(hass):
     entry = _entry(
         {CONF_PROVIDER: "nws", CONF_ZONE_ID: "OHZ049"},
-        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=timezone.utc),
-        last_change=datetime(2026, 8, 12, 9, 30, tzinfo=timezone.utc),
+        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=UTC),
+        last_change=datetime(2026, 8, 12, 9, 30, tzinfo=UTC),
     )
 
     payload = await _payload(hass, entry)
@@ -276,8 +276,8 @@ async def test_reports_the_failure_that_a_recovery_did_not_erase(hass):
     entry = _entry(
         {CONF_PROVIDER: "nws", CONF_ZONE_ID: "OHZ049"},
         success=True,
-        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=timezone.utc),
-        last_failure=datetime(2026, 8, 12, 4, 12, tzinfo=timezone.utc),
+        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=UTC),
+        last_failure=datetime(2026, 8, 12, 4, 12, tzinfo=UTC),
         failure_error="nws: timeout after 30s",
     )
 
@@ -391,7 +391,7 @@ async def test_reports_stream_state_for_a_streaming_entry(hass):
         streaming=True,
         connected=True,
         live_documents=42,
-        last_backfill=datetime(2026, 8, 12, 9, 30, tzinfo=timezone.utc),
+        last_backfill=datetime(2026, 8, 12, 9, 30, tzinfo=UTC),
         repository_recovered=3,
     )
 
@@ -449,7 +449,7 @@ async def test_resolution_reports_only_the_keys_it_changed(hass):
         {CONF_PROVIDER: "eccc", CONF_PROVINCE: "QC"},
         {CONF_LANGUAGE: "auto", "scan_interval": 300},
         resolved_options={CONF_LANGUAGE: "fr-CA", "scan_interval": 300},
-        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=timezone.utc),
+        last_success=datetime(2026, 8, 12, 10, 0, tzinfo=UTC),
     )
 
     resolved = (await _payload(hass, entry))["entry"]["resolved"]
@@ -474,7 +474,7 @@ async def test_reports_the_active_filters(hass):
 
 
 async def test_counts_split_active_from_upcoming(hass):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     entry = _entry(
         {CONF_PROVIDER: "nws", CONF_ZONE_ID: "OHZ049"},
         alerts=[
@@ -1019,7 +1019,7 @@ def test_resolved_config_falls_back_to_entry_data_before_the_first_update():
 
 
 def _cap_xml(identifier: str, event: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'

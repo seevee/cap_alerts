@@ -14,7 +14,7 @@ revision at a new URL with the same ``sent`` is an in-place update.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -39,7 +39,7 @@ SENT = "2026-10-20T12:00:00-00:00"
 def _cap_xml(
     identifier: str, event: str, *, severity: str = "Moderate", expires_h: int = 24
 ) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'

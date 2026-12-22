@@ -30,7 +30,7 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -84,7 +84,7 @@ _ATOM_NS = "http://www.w3.org/2005/Atom"
 
 def _utcnow() -> datetime:
     """The poll clock, a seam so tests can pin a captured feed in time."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # Buddhist-Era calendar correction. Thailand's TMD, relayed by SWIC, emits
@@ -163,7 +163,7 @@ def _item_expires(item: Any) -> datetime | None:
         if dt is None:
             return None
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         return _gregorian_year(dt)
     return None
 

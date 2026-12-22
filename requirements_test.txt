@@ -30,7 +30,7 @@ aiohttp>=3.10,<4
 # what Home Assistant installs.
 defusedxml==0.7.1
 
-ruff==0.16.8
+ruff==0.17.8
 mypy==2.3.1
 types-defusedxml>=0.7
 

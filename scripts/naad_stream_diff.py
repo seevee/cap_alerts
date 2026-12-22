@@ -61,7 +61,7 @@ import json
 import ssl
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 try:
     from naad_feed_diff import NEW_HOST, OLD_HOST, Feed, FetchError, fetch
@@ -96,7 +96,7 @@ DEFAULT_WARMUP_S = 300
 
 
 def now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def iso(moment: datetime | None) -> str | None:
@@ -117,8 +117,8 @@ def parse_ts(raw: str) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _local(tag: str) -> str:
@@ -364,7 +364,7 @@ async def read_stream(
             chunk = await asyncio.wait_for(
                 reader.read(READ_CHUNK), timeout=READ_TIMEOUT_S
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return f"silent for {READ_TIMEOUT_S}s"
         if not chunk:
             return "eof"

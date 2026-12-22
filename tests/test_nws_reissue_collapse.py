@@ -14,7 +14,7 @@ key component, and a builder keeps that difference legible.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from custom_components.cap_alerts.conventions import conventions_for
@@ -24,7 +24,7 @@ from custom_components.cap_alerts.providers.nws_conventions import (
     collapse_nws_reissues,
 )
 
-NOW = datetime(2026, 8, 7, 5, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 7, 5, 0, tzinfo=UTC)
 
 # The stage reads nothing from its context today; it is passed for the
 # signature the pipeline slot requires.

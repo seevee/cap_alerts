@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -354,7 +354,7 @@ async def test_region_picker_intersects_nuts3():
         session,
         config={"country": "FR", "regions": ["FR614"]},
         options={"language": "fr"},
-        now=datetime(2026, 7, 3, 12, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 3, 12, tzinfo=UTC),
     )
     assert len(alerts) == 1
     # The bulletin is exploded to the configured department, so the surviving
@@ -693,7 +693,7 @@ async def test_fetch_regions_labels_follow_the_requested_language():
 # Inside both fixture windows. FMI is an episode dialect (issue #98), whose
 # merge drops warnings whose window has closed, so a fixture dated in the past
 # would otherwise return nothing whenever the suite runs after 2026-08-04.
-_FI_NOW = datetime(2026, 8, 3, 15, tzinfo=timezone.utc)
+_FI_NOW = datetime(2026, 8, 3, 15, tzinfo=UTC)
 
 
 @pytest.mark.asyncio
@@ -755,7 +755,7 @@ def _fr_green_markers_payload() -> dict:
 
 # Inside the window of both real bulletins in that fixture (the orages one runs
 # 2026-08-03T16:04+02:00 → 2026-08-04T00:00+02:00).
-_GREEN_MARKERS_NOW = datetime(2026, 8, 3, 18, tzinfo=timezone.utc)
+_GREEN_MARKERS_NOW = datetime(2026, 8, 3, 18, tzinfo=UTC)
 
 
 @pytest.mark.asyncio

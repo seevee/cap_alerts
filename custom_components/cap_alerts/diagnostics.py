@@ -38,7 +38,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import fields
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -173,7 +173,7 @@ async def async_get_config_entry_diagnostics(
     resolved_config = coordinator.resolved_config
     resolved_options = coordinator.resolved_options
     alerts = list((coordinator.data or {}).values())
-    active, upcoming = count_by_onset(alerts, datetime.now(timezone.utc))
+    active, upcoming = count_by_onset(alerts, datetime.now(UTC))
     entity_ids = _entity_ids(hass, entry, provider)
 
     return {

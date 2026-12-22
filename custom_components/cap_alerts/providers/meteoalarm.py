@@ -62,7 +62,7 @@ import time
 import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
@@ -1005,7 +1005,7 @@ class MeteoAlarmProvider:
             alerts.append(alert)
 
         ctx = StageContext(
-            now=now or datetime.now(timezone.utc),
+            now=now or datetime.now(UTC),
             wanted_regions=wanted,
             regions_for=lambda alert: region_entries.get(id(alert), ()),
             claims=self._episode_claims,

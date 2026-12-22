@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import statistics
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 FETCH = re.compile(
     r"^(\S+ \S+) .*Finished fetching cap_alerts_(\w+) data in ([\d.]+) seconds"
@@ -42,9 +42,7 @@ def stamp(text: str) -> datetime:
     # zone cancels; UTC just makes the value aware. Core 2026.11 writes the
     # UTC offset after the milliseconds (``...56.312+00:00``), older logs stop
     # at them, so only the first 23 characters are read.
-    return datetime.strptime(text[:23], "%Y-%m-%d %H:%M:%S.%f").replace(
-        tzinfo=timezone.utc
-    )
+    return datetime.strptime(text[:23], "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=UTC)
 
 
 def main() -> int:

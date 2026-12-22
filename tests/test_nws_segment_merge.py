@@ -6,7 +6,7 @@ the nearest segment supplies the content."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from custom_components.cap_alerts.conventions import StageContext, conventions_for
@@ -19,7 +19,7 @@ from custom_components.cap_alerts.providers.nws_conventions import (
 )
 from custom_components.cap_alerts.store import AlertStore
 
-NOW = datetime(2026, 12, 3, 20, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
 CTX = StageContext(now=NOW)
 
 VTEC_BOI = "/O.CON.KBOI.WW.Y.0019.261204T1200Z-{end}/"

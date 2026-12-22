@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import ssl
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import aiohttp
 import pytest
@@ -53,7 +53,7 @@ def _cap_xml(
     sent_offset_h: int = 1,
 ) -> str:
     """A minimal ECCC-style CAP 1.2 alert with clock-relative timestamps."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires = now + timedelta(days=1) if active else now - timedelta(hours=1)
     refs = f"<references>{references}</references>" if references else ""
     return (
@@ -94,7 +94,7 @@ def _heartbeat_xml(*references: tuple[str, str, str]) -> str:
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'
         "<identifier>08C047E5FEEE419EA778F0AB8E245FB6</identifier>"
         "<sender>NAADS-Heartbeat</sender>"
-        f"<sent>{_iso(datetime.now(timezone.utc))}</sent>"
+        f"<sent>{_iso(datetime.now(UTC))}</sent>"
         "<status>System</status><msgType>Alert</msgType><source>NAADS-1</source>"
         "<scope>Public</scope><code>profile:CAP-CP:0.4</code>"
         f"<references>{refs}</references></alert>"
@@ -646,7 +646,7 @@ def _ended_cap_xml(
     the whole signal (issue #45), and which token it carries is what tells an
     all-clear from a supersession (issue #108).
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'
@@ -911,7 +911,7 @@ async def test_unload_stops_the_stream_task(
 
 def _reference(identifier: str, *, age: timedelta = timedelta(minutes=5)) -> tuple:
     """A heartbeat reference triple, with the ``sent`` the repository URL folds."""
-    return ("CWTO", identifier, _iso(datetime.now(timezone.utc) - age))
+    return ("CWTO", identifier, _iso(datetime.now(UTC) - age))
 
 
 def _repository_calls(aioclient_mock, url: str) -> int:

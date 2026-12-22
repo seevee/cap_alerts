@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 BASE = "https://www.tsunami.gov"
 USER_AGENT = (
@@ -101,7 +101,7 @@ def _summarize(slot: str, xml: bytes) -> dict[str, str]:
     if expires:
         try:
             at = datetime.fromisoformat(expires.replace("-00:00", "+00:00"))
-            live = "live" if at > datetime.now(timezone.utc) else "expired"
+            live = "live" if at > datetime.now(UTC) else "expired"
         except ValueError:
             live = f"bad expires {expires!r}"
     return {

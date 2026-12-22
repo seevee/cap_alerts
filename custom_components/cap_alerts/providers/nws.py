@@ -8,7 +8,7 @@ import logging
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
@@ -107,7 +107,7 @@ def _still_cancellable(expires: str, now: datetime) -> bool:
     except ValueError:
         return True
     if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = expires_at.replace(tzinfo=UTC)
     return now < expires_at
 
 
@@ -540,7 +540,7 @@ class NWSProvider:
 
         # Runs after pagination completes, never per page: a product and the
         # re-issue superseding it can land on either side of a page boundary.
-        ctx = StageContext(now=datetime.now(timezone.utc))
+        ctx = StageContext(now=datetime.now(UTC))
         for run in _NWS_CONVENTIONS.stages_at("merge"):
             alerts = run(alerts, ctx)
 
@@ -554,7 +554,7 @@ class NWSProvider:
             if admits_status(c.status, include_tests=include_tests)
         ]
         cancelled_ids = {c.id for c in cancellations}
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         tracked = {a.id: a.expires for a in alerts}
         # Carry over absent-but-still-cancellable ids, newest first, so the cap
         # sheds the ones that have gone longest without a cancellation.
@@ -617,9 +617,7 @@ class NWSProvider:
         if not scope:
             return []
 
-        since = (datetime.now(timezone.utc) - CANCEL_LOOKBACK).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
+        since = (datetime.now(UTC) - CANCEL_LOOKBACK).strftime("%Y-%m-%dT%H:%M:%SZ")
         url = f"{NWS_ALL_BASE}?message_type=cancel&{scope}&start={since}"
         try:
             data = await self._fetch_page(session, url, user_agent=user_agent)

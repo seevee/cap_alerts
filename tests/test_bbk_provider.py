@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +75,7 @@ _IN_SIERSBURG = "49.36,6.674"
 _IN_NEITHER = "48.14,11.58"
 
 # Every fixture expiry is in September 2026; this clock keeps them all live.
-_NOW = datetime(2026, 9, 19, 20, 0, tzinfo=timezone.utc)
+_NOW = datetime(2026, 9, 19, 20, 0, tzinfo=UTC)
 
 
 def _fixture(name: str) -> str:
@@ -966,7 +966,7 @@ async def test_a_stood_in_row_past_its_expiry_is_dropped(monkeypatch):
     await polls.poll()
     await polls.poll()
     assert document_fetches() == 2  # the stood-in row is read like a listed one
-    late = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    late = datetime(2027, 1, 1, tzinfo=UTC)
     real = _bbk_mod._live_entries
     monkeypatch.setattr(_bbk_mod, "_live_entries", lambda e, now=None: real(e, late))
     await polls.poll()

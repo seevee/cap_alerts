@@ -398,9 +398,7 @@ def test_a_file_that_cannot_be_written_does_not_stop_the_check(
 def test_the_file_a_run_keeps_is_one_git_already_ignores(parity):
     """The repository ignores ``*-probe-*.jsonl``: sampled output from the
     scripts, which holds raw replies and the points asked about."""
-    name = parity.probe_file(
-        dt.datetime(2026, 11, 25, 18, 19, 41, tzinfo=dt.timezone.utc)
-    )
+    name = parity.probe_file(dt.datetime(2026, 11, 25, 18, 19, 41, tzinfo=dt.UTC))
     assert str(name) == "nws-zone-parity-probe-20261125T181941Z.jsonl"
     assert fnmatch.fnmatch(name.name, "*-probe-*.jsonl")
     ignored = (Path(__file__).parent.parent / ".gitignore").read_text().splitlines()
