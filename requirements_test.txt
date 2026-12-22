@@ -5,6 +5,12 @@ homeassistant==2026.10.4
 # Pins its own homeassistant version — keep in lockstep with the pin above
 # (0.13.375 pins homeassistant==2026.10.4).
 pytest-homeassistant-custom-component==0.13.375
+# Not ours: homeassistant asks only for habluetooth>=4.0, so pip takes the
+# newest, and the plugin above patches habluetooth.util.recover_adapter in a
+# fixture. 10.0.0 (2026-12-20) dropped that name and every test errored at
+# setup. The plugin is retired, so no release of it will follow; this cap
+# goes when no job installs the plugin any more.
+habluetooth<10
 
 pytest>=8.0,<10
 pytest-asyncio>=1.0,<2
