@@ -9,16 +9,18 @@ zone and by point.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any
 
 import pytest
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.json import json_bytes
 
 from custom_components.cap_alerts.normalize import normalize_alerts
 from custom_components.cap_alerts.providers import ProviderError
 from custom_components.cap_alerts.providers import nws as nws_mod
 from custom_components.cap_alerts.providers.nws import NWSProvider
+from tests.ha_testing import MockConfigEntry
 
 _ZONE = {"zone_id": "NYZ072"}
 _ACTIVE = f"{nws_mod.NWS_API_BASE}?zone=NYZ072"
@@ -230,6 +232,8 @@ _RING = [[-74.0, 40.7], [-73.9, 40.7], [-73.9, 40.8], [-74.0, 40.7]]
         {"type": "Polygon", "coordinates": [[[float("nan"), 40.7]]]},
         {"type": "Polygon", "coordinates": [[[float("inf"), 40.7]]]},
         {"type": "Polygon", "coordinates": [[[True, False]]]},
+        {"type": "Polygon", "coordinates": [[[10**400, 40.7]]]},
+        {"type": "Polygon", "coordinates": [[[-74.0, -(10**400)]]]},
         {"type": "Point", "coordinates": [[-74.0, 40.7]]},
         {"type": "MultiPolygon", "coordinates": [_RING]},
         {"type": "GeometryCollection", "coordinates": {"a": 1}},
@@ -281,6 +285,193 @@ async def test_a_geometry_laid_out_as_its_type_says_is_kept_as_it_came(
     assert len(normalize_alerts([alert], "entry")) == 1
 
 
+# ---------------------------------------------------------------------------
+# Half a character
+# ---------------------------------------------------------------------------
+
+# One half of a UTF-16 pair, which JSON can spell on its own. It has no UTF-8
+# form, so an alert's id could not be hashed from it, which failed the poll,
+# nor its attributes written, which left the alert without an entity.
+_HALF = "\ud800"
+
+
+def _with_half(where: str) -> dict[str, Any]:
+    record = _record(2)
+    props = record["properties"]
+    if where == "headline":
+        props["headline"] = f"Take cover{_HALF} now"
+    elif where == "description":
+        props["description"] = f"Take cover{_HALF} now"
+    elif where == "areaDesc":
+        props["areaDesc"] = f"Kings{_HALF}, NY"
+    elif where == "a parameter":
+        props["parameters"][f"note{_HALF}"] = [f"Take cover{_HALF} now"]
+    else:
+        # Without a VTEC the alert's id is made from these.
+        del props["parameters"]
+        if where == "event":
+            props["event"] += _HALF
+        elif where == "sender":
+            props["sender"] = f"w-nws{_HALF}"
+        elif where == "geocode":
+            props["geocode"] = {"UGC": ["NYZ072", f"NYZ{_HALF}"]}
+        elif where == "id":
+            props["id"] += _HALF
+    return record
+
+
+_PLACES = [
+    "headline",
+    "description",
+    "areaDesc",
+    "a parameter",
+    "event",
+    "sender",
+    "geocode",
+    "id",
+]
+
+
+@pytest.mark.parametrize("where", _PLACES)
+async def test_an_alert_with_half_a_character_in_it_is_kept(
+    hass, aioclient_mock, caplog, where
+):
+    """The half is replaced and the rest of the text is as it was sent."""
+    features = [_record(1), _with_half(where), _record(3)]
+    aioclient_mock.get(_ACTIVE, text=json.dumps(_reply(features)), headers=_GEOJSON)
+
+    alerts = await _poll(hass, NWSProvider())
+
+    assert len({alert.id for alert in alerts}) == 3
+    held = json.dumps(
+        [
+            {field.name: getattr(alert, field.name) for field in fields(alert)}
+            for alert in alerts
+        ],
+        ensure_ascii=False,
+        default=dict,
+    )
+    held.encode()  # raises if any half is left
+    assert "\ufffd" in held
+    assert "set aside" not in caplog.text
+
+
+@pytest.mark.parametrize("where", _PLACES)
+async def test_an_alert_with_half_a_character_in_it_has_an_entity(
+    hass, aioclient_mock, enable_custom_integrations, where
+):
+    features = [_record(1), _with_half(where), _record(3)]
+    aioclient_mock.get(_ACTIVE, text=json.dumps(_reply(features)), headers=_GEOJSON)
+    entry = MockConfigEntry(
+        domain="cap_alerts", data={"provider": "nws", **_ZONE}, options={}
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    shown = [
+        state
+        for state in hass.states.async_all("sensor")
+        if "event" in state.attributes
+    ]
+    assert len(shown) == 3
+    for state in shown:
+        json_bytes(state.as_dict())
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda text: text.encode(),
+        lambda text: text.replace("\\ud800", "\\uD800").encode(),
+        lambda text: text.replace("\\ud800", _HALF).encode("utf-8", "surrogatepass"),
+        lambda text: text.replace("\\ud800", _HALF).encode("utf-16", "surrogatepass"),
+        lambda text: text.encode("utf-32"),
+    ],
+    ids=["escaped", "escaped in capitals", "raw", "raw in UTF-16", "UTF-32"],
+)
+async def test_half_a_character_is_found_however_it_was_written(
+    hass, aioclient_mock, write
+):
+    body = write(json.dumps(_reply([_with_half("event")])))
+    aioclient_mock.get(_ACTIVE, content=body, headers=_GEOJSON)
+
+    (alert,) = await _poll(hass, NWSProvider())
+
+    assert alert.event == "Severe Thunderstorm Warning\ufffd"
+
+
+@pytest.mark.parametrize("ascii_only", [True, False])
+async def test_whole_characters_are_left_alone(hass, aioclient_mock, ascii_only):
+    """A pair is one character, and the bytes that lead to a closer look are
+    in ordinary text too."""
+    text = "Busque refugio \u2614 \U0001f32a \ud55c\uae00 \\ud800"
+    whole = _record(1)
+    whole["properties"]["headline"] = text
+    body = json.dumps(_reply([whole]), ensure_ascii=ascii_only)
+    aioclient_mock.get(_ACTIVE, text=body, headers=_GEOJSON)
+
+    (alert,) = await _poll(hass, NWSProvider())
+
+    assert alert.headline == text
+
+
+def test_text_is_mended_at_any_depth():
+    """A reply can be nested deeper than Python can follow by recursion."""
+    deep: Any = [_HALF]
+    for _ in range(100_000):
+        deep = [deep]
+    data = {"features": [{_HALF: {"a": [1, None, [_HALF + "b"]]}}], "deep": deep}
+
+    nws_mod._mend_text(data)
+
+    assert data["features"] == [{"\ufffd": {"a": [1, None, ["\ufffdb"]]}}]
+    # Taken apart from the outside: comparing or freeing it whole would recurse.
+    while isinstance(deep[0], list):
+        deep = deep[0]
+    assert deep == ["\ufffd"]
+
+
+# ---------------------------------------------------------------------------
+# Whole numbers too long to be one
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("digits", ["9" * 20, "9" * 30, "-" + "9" * 400, "9" * 5000])
+async def test_a_long_whole_number_does_not_cost_an_alert(hass, aioclient_mock, digits):
+    """Wherever it is, what is left can be written by Home Assistant's JSON.
+    One past 4,300 digits used to fail the reading of the whole reply."""
+    odd = _record(2)
+    odd["properties"]["parameters"]["n"] = ["DIGITS"]
+    odd["geometry"] = {
+        "type": "Polygon",
+        "coordinates": [[[*point, "DIGITS"] for point in _RING]],
+    }
+    body = json.dumps(_reply([_record(1), odd])).replace('"DIGITS"', digits)
+    aioclient_mock.get(_ACTIVE, text=body, headers=_GEOJSON)
+
+    alerts = await _poll(hass, NWSProvider())
+
+    assert len(alerts) == 2
+    for alert in normalize_alerts(alerts, "entry"):
+        json_bytes(alert.to_attributes())
+        json_bytes(alert.geometry)
+
+
+async def test_a_whole_number_of_ordinary_length_is_read_as_one(hass, aioclient_mock):
+    whole = _record(1)
+    numbers = [0, -7, 10**17, -(10**16)]
+    whole["properties"]["parameters"]["n"] = numbers
+    aioclient_mock.get(_ACTIVE, json=_reply([whole]), headers=_GEOJSON)
+
+    (alert,) = await _poll(hass, NWSProvider())
+
+    assert alert.parameters is not None
+    read = alert.parameters["n"]
+    assert read == numbers and all(type(number) is int for number in read)
+
+
 def test_an_alert_s_lists_of_text_are_checked_whatever_the_parser_let_by():
     """The parser stops most of these itself today. The check does not lean
     on that: the store looks alerts up by these values."""
@@ -294,6 +485,55 @@ def test_an_alert_s_lists_of_text_are_checked_whatever_the_parser_let_by():
         replace(whole, event=["a"]),
     ):
         assert not nws_mod._text_is_text(odd)
+
+
+_TEXT_KEYS = [
+    "sent",
+    "effective",
+    "onset",
+    "expires",
+    "status",
+    "messageType",
+    "scope",
+    "category",
+    "severity",
+    "certainty",
+    "urgency",
+    "response",
+    "sender",
+    "senderName",
+    "headline",
+    "description",
+    "areaDesc",
+    "note",
+    "web",
+]
+
+
+@pytest.mark.parametrize("vtec", [True, False])
+@pytest.mark.parametrize("key", _TEXT_KEYS)
+async def test_a_text_sent_as_null_is_a_text_left_out(hass, aioclient_mock, key, vtec):
+    """Two records of one event are merged, which splits, sorts and compares
+    their text. A null for the area failed the poll there."""
+    nulled, left_out = _record(1), _record(1)
+    for number, record in enumerate((nulled, left_out)):
+        record["properties"].update(id=f"urn:oid:{number}", areaDesc="Kings, NY")
+        if not vtec:
+            del record["properties"]["parameters"]
+    nulled["properties"][key] = None
+    left_out["properties"].pop(key, None)
+
+    for features in ([nulled, _record(2)], [nulled, left_out], [left_out, nulled]):
+        _serve(aioclient_mock, features)
+        alerts = await _poll(hass, NWSProvider())
+        assert alerts
+        for alert in alerts:
+            missing = [
+                field.name
+                for field in fields(alert)
+                if field.type == "str" and getattr(alert, field.name) is None
+            ]
+            assert not missing
 
 
 def test_the_text_fields_checked_are_the_alert_s_own():

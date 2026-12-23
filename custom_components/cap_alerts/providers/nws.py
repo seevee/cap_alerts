@@ -57,6 +57,14 @@ _MAX_REDIRECTS = 3
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # How much of a text the service sent is repeated in a failure message.
 _QUOTED_CHARS = 200
+# What a reply's bytes hold if its text can hold half a character (see
+# ``_mended``): the escape for one in either case, the lead byte of one
+# written raw, or the zero bytes of a reply in UTF-16 or UTF-32. Looking for
+# these is far cheaper than going through the text, and few replies have any.
+_HALF_CHARACTER_MARKS = (b"\\ud", b"\\uD", b"\xed", b"\x00")
+# The longest whole number, sign included, that is read as one. Anything of
+# this length fits in 64 bits.
+_LONGEST_WHOLE_NUMBER = 18
 
 # What reading a record that is not shaped as an alert can raise.
 _UNREADABLE = (
@@ -205,6 +213,10 @@ def _names_an_alert(feature: Any) -> bool:
 _TEXT_FIELDS = tuple(
     field.name for field in fields(CAPAlert) if field.type in ("str", "str | None")
 )
+# Those that are never ``None``. The stages after parsing rely on it.
+_ALWAYS_TEXT_FIELDS = tuple(
+    field.name for field in fields(CAPAlert) if field.type == "str"
+)
 
 
 def _text_is_text(alert: CAPAlert) -> bool:
@@ -300,6 +312,12 @@ def _read_record(feature: Any) -> CAPAlert | None:
         return None
     if not _text_is_text(alert):
         return None
+    # A field sent as null is a field left out.
+    nulls: dict[str, Any] = {
+        name: "" for name in _ALWAYS_TEXT_FIELDS if getattr(alert, name) is None
+    }
+    if nulls:
+        alert = replace(alert, **nulls)
     if not _usable_geometry(alert.geometry):
         alert = replace(alert, geometry=None)
     return alert
@@ -335,6 +353,53 @@ def _next_page(pagination: Any) -> str | None:
         raise ProviderError("NWS API named a next page that is not on its own host")
     # The address as it was read, so that what is asked for is what was checked.
     return str(address)
+
+
+def _whole_number(digits: str) -> int | float:
+    """A whole number as a reply spells it, made a float when it is long.
+
+    Home Assistant cannot write a whole number past 64 bits to a state or a
+    response, and Python cannot make one of 310 digits a float. Read as a
+    float to begin with, a long one is written without trouble, and one past
+    what a float can hold is infinity, which is no part of a position.
+    """
+    if len(digits) <= _LONGEST_WHOLE_NUMBER:
+        return int(digits)
+    return float(digits)
+
+
+def _mended(text: str) -> str:
+    """``text`` with U+FFFD in place of each half character.
+
+    JSON can spell one half of a UTF-16 pair on its own (U+D800, say), and
+    Python reads it as text. It has no UTF-8 form, so it can be neither
+    hashed for an alert's id nor written to an entity's state. An alert with
+    one such character is still the alert, and the rest is as it was sent.
+    """
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
+
+
+def _mend_text(data: Any) -> None:
+    """Mend every text in a parsed reply, names included, in place.
+
+    Without recursion, so that how deeply a reply is nested does not matter.
+    """
+    waiting = [data]
+    while waiting:
+        holder = waiting.pop()
+        if isinstance(holder, dict):
+            for name in [name for name in holder if _mended(name) != name]:
+                holder[_mended(name)] = holder.pop(name)
+        places = holder.items() if isinstance(holder, dict) else enumerate(holder)
+        for place, value in places:
+            if isinstance(value, str):
+                holder[place] = _mended(value)
+            elif isinstance(value, (dict, list)):
+                waiting.append(value)
 
 
 def _quoted(value: Any) -> str:
@@ -755,7 +820,7 @@ class NWSProvider:
             raise ProviderError("NWS API redirected too many times")
         self._page_bytes = len(body)
         try:
-            data: Any = json.loads(body)
+            data: Any = json.loads(body, parse_int=_whole_number)
         except (ValueError, RecursionError) as err:
             # A truncated or non-JSON body. Raised as ProviderError so the
             # cancellation lookup's best-effort handler and the coordinator
@@ -766,6 +831,8 @@ class NWSProvider:
 
         if not isinstance(data, dict):
             raise ProviderError("NWS API returned JSON that is not an object")
+        if any(mark in body for mark in _HALF_CHARACTER_MARKS):
+            _mend_text(data)
         # NWS sometimes returns error objects with 200 status
         if data.get("type") != "FeatureCollection":
             problem_type = _quoted(data.get("type", "unknown"))
