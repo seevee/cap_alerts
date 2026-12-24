@@ -4,7 +4,7 @@
 # The last line of output is the summary, anchored to the HEAD sha, and is
 # meant to be pasted into a PR body verbatim rather than paraphrased:
 #
-#   verify @ 418d6e7: pytest 1199 passed; cov 97% (floor 96); flow cov 100%;
+#   verify @ 418d6e7: pytest 1199 passed; cov 97% (floor 98); flow cov 100%;
 #   ruff check ok; ruff format ok; mypy ok; flow_walk skipped
 #
 # Every gate runs even after one fails, so the line is complete either way.
@@ -74,7 +74,7 @@ run() {
 
 # --- pytest + overall coverage (same invocation CI runs) -----------------
 run "pytest" pytest.log \
-  .venv/bin/python -m pytest tests -q --cov --cov-fail-under=96
+  .venv/bin/python -m pytest tests -q --cov --cov-fail-under=98
 PYTEST_RC=$?
 # Last "N passed[, M failed][, K skipped] in Xs" line, minus the timing.
 PYTEST_LINE="$(grep -E '^(=+ )?[0-9]+ (passed|failed)' "$LOGDIR/pytest.log" \
@@ -85,7 +85,7 @@ if [[ $PYTEST_RC -eq 0 ]]; then
 else
   PARTS+=("pytest FAILED (${PYTEST_LINE:-no summary})")
 fi
-PARTS+=("cov ${COV_PCT:-?} (floor 96)")
+PARTS+=("cov ${COV_PCT:-?} (floor 98)")
 
 # --- config-flow coverage, gated at 100% (reads the .coverage file above) --
 run "config-flow coverage" flowcov.log \
