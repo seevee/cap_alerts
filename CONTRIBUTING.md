@@ -9,7 +9,7 @@ them from there. Mirror CI locally with a venv:
 python3 -m venv .venv
 .venv/bin/pip install -r requirements_test.txt
 
-.venv/bin/python -m pytest tests -q --cov --cov-fail-under=96   # what CI runs
+.venv/bin/python -m pytest tests -q --cov --cov-fail-under=98   # what CI runs
 .venv/bin/python -m pytest tests/test_store_payload.py          # single file
 .venv/bin/python -m pytest -k normalize                          # pattern
 

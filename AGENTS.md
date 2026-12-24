@@ -179,7 +179,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements_test.txt
 
 # Tests (same invocation CI runs)
-.venv/bin/python -m pytest tests -q --cov --cov-fail-under=96
+.venv/bin/python -m pytest tests -q --cov --cov-fail-under=98
 .venv/bin/python -m pytest tests/test_store_payload.py   # single file
 .venv/bin/python -m pytest -k normalize                  # pattern
 
