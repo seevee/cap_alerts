@@ -28,9 +28,11 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from custom_components.cap_alerts import diagnostics
 from custom_components.cap_alerts.providers import (
     ProviderError,
     nws_offset,
@@ -65,6 +67,7 @@ from tests.test_nws_local import (
     _alert,
     _everywhere,
     _number,
+    _statement,
 )
 from tests.test_nws_lock_data import real_storage
 from tests.test_nws_matching import _lattice
@@ -691,6 +694,415 @@ async def test_an_entry_is_removed_even_if_the_zone_data_cannot_be(
     assert path.is_dir()
     assert "could not be removed" in caplog.text
     assert _stored(storage)["retired_on"] == _today()
+
+
+# ---------------------------------------------------------------------------
+# What the entry shows: three counts, and a distance on each alert (#430)
+# ---------------------------------------------------------------------------
+
+
+def _count(hass: HomeAssistant, entry: MockConfigEntry, suffix: str) -> State | None:
+    """The state of one of the entry's count sensors, or ``None`` if there is none."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{suffix}"
+    )
+    return None if entity_id is None else hass.states.get(entity_id)
+
+
+def _counts(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str, str, str]:
+    """At the position, nearby, and both, as the sensors state them."""
+    states = [_count(hass, entry, name) for name in _COUNTS]
+    assert all(state is not None for state in states)
+    return tuple(state.state for state in states)
+
+
+_COUNTS = ("count", "count_nearby", "count_area")
+
+
+def _incidents(hass: HomeAssistant) -> list[State]:
+    return [
+        state
+        for state in hass.states.async_all("sensor")
+        if state.attributes.get("device_class") == "incident"
+    ]
+
+
+async def test_an_entry_in_local_mode_counts_at_the_position_nearby_and_both(
+    hass, storage, dataset, service
+):
+    """The count there was before keeps its meaning: the alerts that apply at
+    the position. Beside it are the alerts within the radius that do not, and
+    the two together. Each alert carries its distance."""
+    entry = _entry(hass)
+
+    await _set_up(hass, entry)
+
+    here, nearby, both = map(int, _counts(hass, entry))
+    assert here == 1  # the square the position is in
+    assert nearby > 5
+    assert both == here + nearby == len(entry.runtime_data.data)
+    for name, number in zip(_COUNTS, (here, nearby, both), strict=True):
+        attributes = _count(hass, entry, name).attributes
+        assert (attributes["active"], attributes["upcoming"]) == (number, 0)
+    assert [_count(hass, entry, name).entity_id for name in _COUNTS] == [
+        "sensor.cap_alerts_nws_alert_count",
+        "sensor.cap_alerts_nws_nearby_alert_count",
+        "sensor.cap_alerts_nws_alert_count_within_radius",
+    ]
+
+    distances = [state.attributes["distance_km"] for state in _incidents(hass)]
+    assert len(distances) == both
+    assert distances.count(0.0) == 1
+    # The radius, and what a square's edge may be simplified by.
+    assert all(0.0 <= distance <= 102.0 for distance in distances)
+
+
+async def test_the_counts_split_the_alerts_still_to_start_by_place_too(
+    hass, storage, dataset, service
+):
+    here = _number(*_HOME)
+    service.active = [_alert(1, [here]), _alert(2, [here + 1]), _alert(3, [here + 1])]
+    service.active[0]["properties"]["onset"] = "2098-01-01T00:00:00+00:00"
+    service.active[1]["properties"]["onset"] = "2098-01-01T00:00:00+00:00"
+    entry = _entry(hass)
+
+    await _set_up(hass, entry)
+
+    split = [
+        (state.attributes["active"], state.attributes["upcoming"])
+        for state in (_count(hass, entry, name) for name in _COUNTS)
+    ]
+    assert split == [(0, 1), (1, 1), (1, 2)]
+
+
+async def test_an_alert_that_cannot_be_placed_counts_at_the_position(
+    hass, storage, dataset, service
+):
+    """It may be for the position. Counted as nearby, a count of zero at the
+    position would say that nothing is."""
+    unknown = _alert(3, [_number(*_HOME)])
+    unknown["properties"]["affectedZones"] = [
+        "https://api.weather.gov/zones/forecast/NYZ999"
+    ]
+    service.active = [unknown]
+    entry = _entry(hass)
+
+    await _set_up(hass, entry)
+
+    assert _counts(hass, entry) == ("1", "0", "1")
+    (state,) = _incidents(hass)
+    assert "distance_km" not in state.attributes
+
+
+async def test_a_product_without_vtec_is_counted_where_it_is(
+    hass, storage, dataset, service
+):
+    """A Special Weather Statement for the square the position is in and one
+    for a square to the east. The provider gives such products IDs of its
+    own; each is still counted where it lies."""
+    here = _number(*_HOME)
+    service.active = [_statement(1, [here]), _statement(2, [here + 2])]
+    entry = _entry(hass)
+
+    await _set_up(hass, entry)
+
+    assert _counts(hass, entry) == ("1", "1", "2")
+    distances = sorted(state.attributes["distance_km"] for state in _incidents(hass))
+    assert distances[0] == 0.0
+    # Two squares east: its near edge is three quarters of a degree away.
+    assert distances[1] == pytest.approx(63.7, abs=0.5)
+
+
+async def test_a_tracker_on_the_move_moves_the_counts_and_the_distances(
+    hass, storage, dataset, service
+):
+    """From one square to the next: the alert that applied is now nearby, and
+    the one that was nearby applies. No alert is announced again, and the
+    distance is on the state without being kept in history, where a new one
+    on every poll would store the whole of each alert's text again."""
+    here = _number(*_HOME)
+    service.active = [_alert(1, [here]), _alert(2, [here + 1])]
+    hass.states.async_set(
+        "device_tracker.x", "away", {"latitude": 40.25, "longitude": -74.25}
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"provider": "nws", "tracker_entity": "device_tracker.x"},
+        options=dict(_OPTIONS),
+        unique_id="nws-local-tracker",
+    )
+    entry.add_to_hass(hass)
+    await _set_up(hass, entry)
+
+    def seen() -> dict[str, float]:
+        return {
+            state.attributes["parameters"]["VTEC"][0].split(".")[5]: (
+                state.attributes["distance_km"]
+            )
+            for state in _incidents(hass)
+        }
+
+    assert _counts(hass, entry) == ("1", "1", "2")
+    before = seen()
+    assert before["0001"] == 0.0 and before["0002"] > 15.0
+    announced: list[str] = []
+    for kind in ("created", "updated", "removed"):
+        hass.bus.async_listen(
+            f"incident_{kind}", lambda event: announced.append(event.event_type)
+        )
+
+    hass.states.async_set(
+        "device_tracker.x", "away", {"latitude": 40.25, "longitude": -73.75}
+    )
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _counts(hass, entry) == ("1", "1", "2")
+    after = seen()
+    assert after["0002"] == 0.0 and after["0001"] > 15.0
+    assert announced == []
+    for state in _incidents(hass):
+        assert "distance_km" in state.state_info["unrecorded_attributes"]
+
+
+async def test_a_new_alert_says_how_far_away_it_is_when_it_is_announced(
+    hass, storage, dataset, service
+):
+    """An automation on ``incident_created`` can read the distance off the
+    entity the event names, and so tell an alert here from one nearby."""
+    here = _number(*_HOME)
+    service.active = []
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    told: dict[str, float | None] = {}
+
+    @callback
+    def note(event) -> None:
+        state = hass.states.get(event.data["entity_id"])
+        told[state.attributes["parameters"]["VTEC"][0].split(".")[5]] = (
+            state.attributes.get("distance_km")
+        )
+
+    hass.bus.async_listen("incident_created", note)
+    service.active = [_alert(1, [here]), _alert(2, [here + 1])]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert told["0001"] == 0.0
+    assert told["0002"] == pytest.approx(21.2, abs=0.5)
+
+
+async def test_after_a_restart_the_counts_wait_for_the_first_poll(
+    hass, storage, dataset, service
+):
+    """Until it lands nothing is placed, and every alert taken up from before
+    the restart would count as at the position. The sensors are unavailable
+    until then, so no number stands that a poll has not placed."""
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    before = _counts(hass, entry)
+    placed: list[tuple[str, str, str]] = []
+
+    @callback
+    def note(event) -> None:
+        if event.data["entity_id"] in ids and event.data["new_state"] is not None:
+            placed.append((event.data["entity_id"], event.data["new_state"].state))
+
+    ids = {_count(hass, entry, name).entity_id: name for name in _COUNTS}
+    hass.bus.async_listen("state_changed", note)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _counts(hass, entry) == before
+    want = dict(zip(ids, before, strict=True))
+    assert placed
+    assert all(state in ("unavailable", want[one]) for one, state in placed), placed
+
+
+async def test_an_alert_that_left_the_feed_during_a_restart_keeps_its_place(
+    hass, storage, dataset, service
+):
+    """It is held until it expires, as one that leaves the feed while Home
+    Assistant runs is. Its place was worked out before the restart; without
+    it, an alert two counties away would count as at the position."""
+    here = _number(*_HOME)
+    service.active = [_alert(1, [here]), _alert(2, [here + 1]), _alert(3, [here + 2])]
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    before = sorted(state.attributes["distance_km"] for state in _incidents(hass))
+    assert _counts(hass, entry) == ("1", "2", "3")
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()  # what the entry saves is written
+    service.active = service.active[:2]
+    await _set_up(hass, entry)
+
+    for _poll in range(3):
+        assert _counts(hass, entry) == ("1", "2", "3")
+        held = sorted(state.attributes["distance_km"] for state in _incidents(hass))
+        assert held == before
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+
+async def test_an_alert_cancelled_during_a_restart_is_found_to_be(
+    hass, storage, dataset, service
+):
+    """The lookup for cancellations asks about the alerts it knows were held,
+    and after a restart it knows them from what was saved."""
+    here = _number(*_HOME)
+    service.active = [_alert(1, [here]), _alert(2, [here + 1])]
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()  # what the entry saves is written
+    service.active = service.active[:1]
+    service.cancel = [_alert(2, [here + 1], msg_type="Cancel")]
+    await _set_up(hass, entry)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _counts(hass, entry) == ("1", "0", "1")
+
+
+async def test_an_empty_reply_moves_no_alert_to_the_position(
+    hass, storage, dataset, service
+):
+    """Every alert held is then absent at once, and each keeps its place. Past
+    a cap on how many absent alerts are remembered, the rest would lose it."""
+    entry = _entry(hass, radius_km=800.0)
+    await _set_up(hass, entry)
+    before = _counts(hass, entry)
+    assert int(before[1]) > 300
+
+    service.active = []
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _counts(hass, entry) == before
+
+
+async def test_an_entry_that_asks_by_point_has_one_count_and_no_distances(
+    hass, storage, dataset, monkeypatch
+):
+    here = _number(*_HOME)
+
+    async def page(_provider, _session, _url, *, user_agent=None):
+        found = [_alert(1, [here]), _alert(2, [here])]
+        return {"type": "FeatureCollection", "features": found}
+
+    monkeypatch.setattr(NWSProvider, "_fetch_page", page)
+    entry = _entry(hass, local_zones=False)
+
+    await _set_up(hass, entry)
+
+    assert _count(hass, entry, "count").state == "2"
+    assert _count(hass, entry, "count_nearby") is None
+    assert _count(hass, entry, "count_area") is None
+    assert len(_incidents(hass)) == 2
+    assert not any("distance_km" in state.attributes for state in _incidents(hass))
+
+
+async def test_switching_local_mode_off_takes_the_two_extra_counts_away(
+    hass, storage, dataset, service, monkeypatch
+):
+    """They would otherwise stay in the registry for ever, unavailable.
+    Another entry's are its own and stay."""
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    other = _other_entry(hass, "nws-local-other", **_OPTIONS)
+    await _set_up(hass, other)
+    first = _count(hass, entry, "count").entity_id
+
+    async def page(_provider, _session, _url, *, user_agent=None):
+        return {"type": "FeatureCollection", "features": []}
+
+    monkeypatch.setattr(NWSProvider, "_fetch_page", page)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "local_zones": False}
+    )
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert _count(hass, entry, "count_nearby") is None
+    assert _count(hass, entry, "count_area") is None
+    assert _count(hass, entry, "count").entity_id == first
+    assert _count(hass, other, "count_nearby") is not None
+    assert _count(hass, other, "count_area") is not None
+
+
+# ---------------------------------------------------------------------------
+# The diagnostics download
+# ---------------------------------------------------------------------------
+
+
+def _leaves(payload: Any) -> tuple[list[float], str]:
+    """Every number in a diagnostics payload, and every key and text in it
+    but the timestamps, as one text."""
+    numbers: list[float] = []
+    words: list[str] = []
+    waiting = [payload]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, dict):
+            words.extend(map(str, value))
+            waiting.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            waiting.extend(value)
+        elif isinstance(value, bool) or value is None:
+            continue
+        elif isinstance(value, (int, float)):
+            numbers.append(float(value))
+        elif dt_util.parse_datetime(str(value)) is None:
+            words.append(str(value))
+    return numbers, "\n".join(words)
+
+
+async def test_the_diagnostics_download_holds_nothing_a_place_could_be_worked_out_from(
+    hass, storage, dataset, service
+):
+    """The download is pasted into public issues. For an entry in local mode it
+    says what the mode did, in counts, and carries no coordinate, no number
+    of the lock record, no distance and no zone."""
+    entry = _entry(hass)
+    await _set_up(hass, entry)
+    provider = entry.runtime_data.provider
+    assert len(entry.runtime_data.data) > 5
+
+    payload = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    local = payload["source"]["local_mode"]
+    assert local["position"] == "in_coverage"
+    assert local["zone_lists"] == len(service.asked()) > 0
+    assert local["lock_records"] == 1
+    assert sum(local["alerts_placed"].values()) == len(entry.runtime_data.data)
+    assert local["alerts_placed"]["at_position"] == 1
+    known = next(iter(nws_zone_data.KNOWN_ZONE_DATA))
+    assert local["zone_dataset"] == {
+        "loaded": True,
+        "sha256": known,
+        "release_date": nws_zone_data.KNOWN_ZONE_DATA[known],
+    }
+    assert payload["source"]["endpoints"]
+    assert all(
+        url.endswith("zone=**REDACTED**") for url in payload["source"]["endpoints"]
+    )
+
+    # Timestamps are set aside first: the seconds of one can read like the
+    # start of a coordinate, and this test must not depend on the clock.
+    numbers, text = _leaves(payload)
+    record = provider.local.locks.as_dict()["records"][0]
+    secret = [abs(v) for v in (*_HOME, *record) if isinstance(v, float) and v % 1]
+    assert len(secret) >= 2  # the position, and what the offset was drawn as
+    # A whole number in the download is a count or a setting.
+    measured = [abs(n) for n in numbers if n % 1]
+    assert not [n for n in measured if any(abs(n - v) < 1e-3 for v in secret)]
+    for value in secret:
+        assert f"{value:.2f}" not in text and f"{value:.4f}" not in text
+    assert "point=" not in text and "distance" not in text
+    assert "NYZ" not in text
 
 
 # ---------------------------------------------------------------------------

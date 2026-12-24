@@ -19,7 +19,9 @@ A configured location produces one device carrying:
 
 | Entity | State | Notes |
 | :-- | :-- | :-- |
-| `sensor.cap_alerts_<provider>_alert_count` | number of active alerts | Attributes `active` / `upcoming` split it on `onset`. Diagnostic. |
+| `sensor.cap_alerts_<provider>_alert_count` | number of active alerts | Attributes `active` / `upcoming` split it on `onset`. For an NWS entry in local mode, the alerts that apply at the position. Diagnostic. |
+| `sensor.cap_alerts_nws_nearby_alert_count` | number of alerts | NWS local mode only: the alerts within the entry's radius that do not apply at its position. Same attributes. Diagnostic. |
+| `sensor.cap_alerts_nws_alert_count_within_radius` | number of alerts | NWS local mode only: both together, every alert the entry holds. Same attributes. Diagnostic. |
 | `sensor.cap_alerts_<provider>_last_updated` | ISO timestamp | `device_class: timestamp`. Diagnostic. |
 | `sensor.cap_alerts_<provider>_cap_alert_<event>_<hash>` | **normalized severity** | `device_class: incident`. One per active alert, created and removed each poll cycle. |
 | `button.cap_alerts_<provider>_refresh` | — | Forces an off-cycle fetch. Diagnostic. |
@@ -155,6 +157,7 @@ text, so a localized one matches no icon keyword.
 | Attribute | Type | Notes |
 | :-- | :-- | :-- |
 | `area_desc` | `str` | Human-readable affected areas, comma-joined. |
+| `distance_km` | `float` | Kilometres from the entry's position to the nearest edge of the alert's area, to one decimal. `0.0` means the alert applies at the position. Present only where the provider places alerts against the position, which today is an NWS entry in local mode, and absent on an alert it could not place: treat that one as possibly at the position. On the live state, but declared unrecorded, so it is absent from history. The distances of a few alerts together give the position away, so leave them out of anything you share. |
 | `bbox` | `list[float]` | `[min_lon, min_lat, max_lon, max_lat]`. Cheap enough to render before fetching the polygon. |
 | `geometry_ref` | `str` | Handle for the full polygon. See [Geometry](#geometry). |
 | `points` | `list[[lon, lat]]` | Point locations from zero-radius CAP `<circle>` elements. |
@@ -207,9 +210,9 @@ and the one alert since that did was a frost advisory covering 291 areas
    description within a language. A cut `area_desc` ends on a whole name,
    then the `…`, so splitting it on `, ` yields only names the feed sent.
 
-The ladder is text only. `geocodes` and `parameters` never count: both are
-unrecorded, so the recorder neither measures nor stores them, and the trim
-never touches them.
+The ladder is text only. `geocodes`, `parameters`, `segments` and
+`distance_km` never count: they are unrecorded, so the recorder neither
+measures nor stores them, and the trim never touches them.
 
 The trim is display-side only: the integration keeps the full text internally,
 so `changed_fields` on the event bus never reports a truncation as a reword.
@@ -451,6 +454,12 @@ card:
 
 Its `active` / `upcoming` attributes split the total on `onset`, so a card can
 show "2 now, 1 later" without walking every entity.
+
+An NWS entry in local mode can hold alerts from a radius around its position.
+There `alert_count` keeps to the alerts that apply at the position, so a badge
+on it means what it did. `nearby_alert_count` counts the rest,
+`alert_count_within_radius` the whole, and each alert says how far away it is
+in `distance_km`.
 
 ---
 

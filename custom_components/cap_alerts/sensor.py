@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime
 from typing import Any
@@ -22,7 +23,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
-from .const import CONF_PROVIDER, INCIDENT_DEVICE_CLASS, PLATFORM_VERSION
+from .const import CONF_PROVIDER, DOMAIN, INCIDENT_DEVICE_CLASS, PLATFORM_VERSION
 from .coordinator import AlertsDataUpdateCoordinator
 from .model import CAPAlert
 from .normalize import count_by_onset
@@ -71,9 +72,27 @@ async def async_setup_entry(
         [CountSensor(coordinator, entry), LastUpdatedSensor(coordinator, entry)]
     )
 
+    ent_reg = er.async_get(hass)
+
+    # A provider that holds every alert within a radius of the entry's
+    # position says so with ``places_alerts`` (#316). ``CountSensor`` then
+    # counts those at the position, and two more sensors count the rest and
+    # the whole. They exist only while the provider places alerts: the option
+    # that decides it reloads the entry, and the two are taken out of the
+    # registry when it is turned off, where they would otherwise stay.
+    placed_counts = (NearbyCountSensor, AreaCountSensor)
+    if getattr(coordinator.provider, "places_alerts", False):
+        async_add_entities([kind(coordinator, entry) for kind in placed_counts])
+    else:
+        for kind in placed_counts:
+            stale = ent_reg.async_get_entity_id(
+                "sensor", DOMAIN, f"{entry.entry_id}_{kind.unique_suffix}"
+            )
+            if stale is not None:
+                ent_reg.async_remove(stale)
+
     # Dynamic alert entities
     tracked: dict[str, AlertEntity] = {}
-    ent_reg = er.async_get(hass)
 
     # Hydrate tracked set from entity registry on startup and re-add them
     # to the platform so they can write state. Without this, hydrated
@@ -164,8 +183,58 @@ class _CAPAlertsEntity(CoordinatorEntity[AlertsDataUpdateCoordinator], SensorEnt
         return super().available and self.coordinator.data is not None
 
 
+def _placement(
+    coordinator: AlertsDataUpdateCoordinator,
+) -> Mapping[str, float | None]:
+    """How far each alert is from the entry's position, in km, by alert ID.
+
+    A provider that places its alerts (#316) keeps this as ``placement``: 0
+    for an alert that applies at the position, ``None`` for one it could not
+    place. Empty for every other provider.
+    """
+    return getattr(coordinator.provider, "placement", None) or {}
+
+
+def _held(coordinator: AlertsDataUpdateCoordinator) -> list[CAPAlert]:
+    """Every alert the entry holds."""
+    return list((coordinator.data or {}).values())
+
+
+def _at_position(coordinator: AlertsDataUpdateCoordinator) -> list[CAPAlert]:
+    """The alerts that apply at the position, or may.
+
+    Every alert not known to be elsewhere, so all of them for a provider that
+    does not place alerts. One that could not be placed is among them: were
+    it counted as nearby, a count of zero here would say that nothing applies
+    at the position when something may.
+    """
+    placement = _placement(coordinator)
+    return [a for a in _held(coordinator) if not placement.get(a.id)]
+
+
+def _nearby(coordinator: AlertsDataUpdateCoordinator) -> list[CAPAlert]:
+    """The alerts within the radius that do not apply at the position."""
+    placement = _placement(coordinator)
+    return [a for a in _held(coordinator) if placement.get(a.id)]
+
+
+def _breakdown(alerts: list[CAPAlert]) -> dict[str, int]:
+    """How many of these alerts are in force now, and how many still to start."""
+    active, upcoming = count_by_onset(alerts, datetime.now(UTC))
+    return {"active": active, "upcoming": upcoming}
+
+
 class CountSensor(_CAPAlertsEntity):
-    """Sensor showing the number of active alerts."""
+    """Sensor showing the number of active alerts.
+
+    Where the provider holds every alert within a radius (#316), this is the
+    number that apply at the position. That is what it has always counted, so
+    an automation on it keeps its meaning when an entry starts to hold the
+    alerts nearby as well.
+    """
+
+    # The unique ID after the entry's own.
+    unique_suffix = "count"
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -177,11 +246,11 @@ class CountSensor(_CAPAlertsEntity):
         entry: ConfigEntry,
     ) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.entry_id}_count"
+        self._attr_unique_id = f"{entry.entry_id}_{self.unique_suffix}"
 
     @property
     def native_value(self) -> int:
-        return len(self.coordinator.data or {})
+        return len(_at_position(self.coordinator))
 
     @property
     def extra_state_attributes(self) -> dict[str, int]:
@@ -193,9 +262,37 @@ class CountSensor(_CAPAlertsEntity):
         upcoming alert crosses over at the next poll rather than waiting for
         the feed to restate it.
         """
-        alerts = list((self.coordinator.data or {}).values())
-        active, upcoming = count_by_onset(alerts, datetime.now(UTC))
-        return {"active": active, "upcoming": upcoming}
+        return _breakdown(_at_position(self.coordinator))
+
+
+class NearbyCountSensor(CountSensor):
+    """The alerts within the radius that do not apply at the position (#316)."""
+
+    _attr_translation_key = "nearby_alert_count"
+    unique_suffix = "count_nearby"
+
+    @property
+    def native_value(self) -> int:
+        return len(_nearby(self.coordinator))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        return _breakdown(_nearby(self.coordinator))
+
+
+class AreaCountSensor(CountSensor):
+    """Every alert within the radius, at the position or nearby (#316)."""
+
+    _attr_translation_key = "area_alert_count"
+    unique_suffix = "count_area"
+
+    @property
+    def native_value(self) -> int:
+        return len(_held(self.coordinator))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        return _breakdown(_held(self.coordinator))
 
 
 class LastUpdatedSensor(_CAPAlertsEntity, RestoreSensor):
@@ -269,10 +366,10 @@ class AlertEntity(_CAPAlertsEntity):
     # Not a ``SensorDeviceClass`` member: core sets custom classes aside before
     # it validates, which ``tests/test_device_class_binding.py`` pins (#277).
     _attr_device_class = INCIDENT_DEVICE_CLASS  # type: ignore[assignment]
-    # Keeps the providers' verbatim ``<parameter>`` catch-all (#150) and the
-    # per-area geocode container (#245) out of history — and, because the
-    # recorder measures its ceiling against the recorded set, out of the
-    # attribute budget as well. Both stay on the live state.
+    # Keeps what is unbounded or never settles out of history, and, because
+    # the recorder measures its ceiling against the recorded set, out of the
+    # attribute budget as well. All of it stays on the live state. Which
+    # attributes, and why each, is beside the set.
     _unrecorded_attributes = UNRECORDED_ATTRIBUTES
 
     def __init__(
@@ -345,4 +442,10 @@ class AlertEntity(_CAPAlertsEntity):
             return {}
         attrs = a.to_attributes()
         attrs["incident_platform_version"] = PLATFORM_VERSION
+        # From a provider that places alerts (#316): 0 where the alert applies
+        # at the position. Left out when it could not be placed, as every
+        # attribute with nothing in it is.
+        distance = _placement(self.coordinator).get(a.id)
+        if distance is not None:
+            attrs["distance_km"] = distance
         return fit_to_budget(attrs)

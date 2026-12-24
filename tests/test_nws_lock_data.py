@@ -52,6 +52,10 @@ def _file_store_io() -> type:
     raise AssertionError("core's _FileStoreIO is not found")
 
 
+# Taken when this module is imported, before the harness puts its own in.
+_STORE_LOAD = Store._async_load
+
+
 @contextmanager
 def real_storage(hass, tmp_path: Path) -> Iterator[Path]:
     """Home Assistant's storage on a real disk, in a directory of the test's own.
@@ -65,8 +69,9 @@ def real_storage(hass, tmp_path: Path) -> Iterator[Path]:
     ``storage._FileStoreIO``, which the harness replaces; the real class is
     put back for the stores made inside this block. Before it, ``Store``
     wrote through ``_write_data`` and the harness replaced
-    ``_async_write_data`` and ``async_remove``, so those are pointed back at
-    the disk. The choice goes by what core has, not by its version.
+    ``_async_write_data``, ``async_remove`` and ``_async_load``, so those are
+    pointed back at the disk. The choice goes by what core has, not by its
+    version.
     """
     hass.config.config_dir = str(tmp_path)
     (tmp_path / ".storage").mkdir()
@@ -85,6 +90,7 @@ def real_storage(hass, tmp_path: Path) -> Iterator[Path]:
     with (
         patch.object(Store, "_async_write_data", write),
         patch.object(Store, "async_remove", remove),
+        patch.object(Store, "_async_load", _STORE_LOAD),
     ):
         yield tmp_path / ".storage"
 

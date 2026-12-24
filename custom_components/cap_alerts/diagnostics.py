@@ -22,7 +22,9 @@ reported. An entry that holds a position (GPS or tracker, whatever mode its
 scope reports) places its alerts by it, and for such an entry the dump also
 leaves out every field that can name the place: the alerts' geocodes, their
 sender and identifier, the senders on each convention row and the values of
-the geocode-prefix filter. Credential keys go through the same list even
+the geocode-prefix filter. An NWS entry in local mode (#316) asks by a list of
+zones around an offset position. The list is replaced as a point is, and what
+the mode did is reported in counts. Credential keys go through the same list even
 though no shipped provider authenticates today — the first one that does
 should not have to remember this file exists.
 
@@ -93,6 +95,7 @@ from .normalize import count_by_onset
 from .providers.eccc import resolve_feed_urls
 from .providers.meteoalarm import METEOALARM_FEED_URL
 from .providers.nws import NWS_ALL_BASE, NWS_API_BASE
+from .providers.nws_zone_data import async_get_zone_data
 from .providers.wmo import wmo_feed_urls
 
 if TYPE_CHECKING:
@@ -175,6 +178,11 @@ async def async_get_config_entry_diagnostics(
     alerts = list((coordinator.data or {}).values())
     active, upcoming = count_by_onset(alerts, datetime.now(UTC))
     entity_ids = _entity_ids(hass, entry, provider)
+    # What an NWS entry in local mode did on its last poll (#316), as the
+    # provider reports it. ``None`` for every other entry.
+    local_state: Mapping[str, Any] | None = getattr(
+        coordinator.provider, "local_state", None
+    )
 
     return {
         "entry": {
@@ -205,12 +213,17 @@ async def async_get_config_entry_diagnostics(
                 # provider on its first poll; read, never resolved here, so a
                 # diagnostics download stays off the network.
                 authority_url=getattr(coordinator.provider, "authority_feed_url", None),
+                by_zone_list=local_state is not None,
             ),
             "feed_source": _feed_source(provider, options),
             # How the WMO authority index is being read (issues #304/#309):
             # its size, and the slower cadence a heavy one takes. ``None``
             # for every other provider and before the first read.
             "authority_index": getattr(coordinator.provider, "authority_index", None),
+            # NWS local mode (#316): what was asked and where the alerts were
+            # placed, in counts, and which zone dataset placed them. ``None``
+            # for an entry that is not in local mode.
+            "local_mode": _local_mode(hass, local_state),
         },
         # Whether the polygons behind this entry's refs are still in the
         # store (issue #197): has_geometry on an alert row is the ref, and a
@@ -229,7 +242,7 @@ async def async_get_config_entry_diagnostics(
             "last_change": _iso(coordinator.last_change_time),
             "last_failure": _iso(coordinator.last_update_failure_time),
             "last_failure_error": _scrub_location(
-                coordinator.last_update_failure, resolved_config
+                coordinator.last_update_failure, resolved_config, zones=by_position
             ),
             "interval_seconds": (
                 coordinator.update_interval.total_seconds()
@@ -331,6 +344,7 @@ def _endpoints(
     options: Mapping[str, Any],
     *,
     authority_url: str | None = None,
+    by_zone_list: bool = False,
 ) -> list[str]:
     """The upstream URLs this entry's next fetch would use.
 
@@ -339,9 +353,11 @@ def _endpoints(
     there the coordinates are replaced rather than reproduced. ``authority_url`` is the
     WMO authority feed as the provider resolved it, ``None`` before its first
     successful registry read, when the list is the mirror alone.
+    ``by_zone_list`` is whether an NWS entry located by a position asks by a
+    list of zones and not by the point, which is what local mode does (#316).
     """
     if provider == "nws":
-        return _nws_endpoints(config)
+        return _nws_endpoints(config, by_zone_list=by_zone_list)
     if provider == "eccc":
         return [url for _source, url in resolve_feed_urls(options)]
     if provider == "meteoalarm":
@@ -379,9 +395,19 @@ _COORDINATE_PAIR = re.compile(r"-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+")
 # The same position split across query parameters, as GeoSphere's poll URL
 # carries it (``lon=16.3738&lat=48.2082``); only the value is replaced.
 _COORDINATE_PARAM = re.compile(r"\b(lat|lon)=-?\d{1,3}(?:\.\d+)?")
+# The zones of an NWS request, whole: a message can quote an address cut short,
+# and the piece of a code at the cut still names a state.
+_ZONE_PARAM = re.compile(r"\bzone(?:=|%3D)[^&\s'\"]+", re.IGNORECASE)
+# An NWS zone or county code anywhere else (``NYZ072``, ``NYC061``), with the
+# rest of a list it begins, the comma plain or percent-encoded.
+_ZONE_CODES = re.compile(
+    r"[A-Z]{2}[CZ]\d{3}(?!\d)(?:(?:,|%2C)[A-Z0-9]{0,6})*", re.IGNORECASE
+)
 
 
-def _scrub_location(text: str | None, config: Mapping[str, Any]) -> str | None:
+def _scrub_location(
+    text: str | None, config: Mapping[str, Any], *, zones: bool = False
+) -> str | None:
     """The last failure message with any coordinates or location entity taken out.
 
     The providers keep coordinates out of their messages, but the field holds
@@ -391,6 +417,12 @@ def _scrub_location(text: str | None, config: Mapping[str, Any]) -> str | None:
     the first layer still cannot carry the user's position into an issue. The
     tracker and country-source entity ids go too: an id often carries a
     person's name (#386).
+
+    ``zones`` is set for an entry that holds a position. An NWS zone code in
+    its message then says roughly where that is: in local mode (#316) the
+    request is a list of the zones around it, which a library can quote, and
+    the service can name the one it refused. An entry configured by zone
+    keeps its codes, since the zone is its stated scope.
     """
     if not text:
         return text
@@ -404,21 +436,54 @@ def _scrub_location(text: str | None, config: Mapping[str, Any]) -> str | None:
         if value := config.get(key):
             text = text.replace(str(value), REDACTED)
     text = _COORDINATE_PAIR.sub(REDACTED, text)
-    return _COORDINATE_PARAM.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
+    text = _COORDINATE_PARAM.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
+    if zones:
+        text = _ZONE_PARAM.sub(f"zone={REDACTED}", text)
+        text = _ZONE_CODES.sub(REDACTED, text)
+    return text
 
 
-def _nws_endpoints(config: Mapping[str, Any]) -> list[str]:
-    """NWS active-alerts and cancellation URLs, with any point scope redacted."""
+def _nws_endpoints(
+    config: Mapping[str, Any], *, by_zone_list: bool = False
+) -> list[str]:
+    """NWS active-alerts and cancellation URLs, with any position redacted.
+
+    In local mode (#316) the question is a list of zones around an offset
+    position. It is the position to within the offset, so it is replaced as
+    the point is.
+    """
     if config.get(CONF_ZONE_ID):
         scope = f"zone={config[CONF_ZONE_ID]}"
     elif config.get(CONF_GPS_LOC):
-        scope = f"point={REDACTED}"
+        scope = f"{'zone' if by_zone_list else 'point'}={REDACTED}"
     else:
         return []
     return [
         f"{NWS_API_BASE}?{scope}",
         f"{NWS_ALL_BASE}?message_type=cancel&{scope}",
     ]
+
+
+def _local_mode(
+    hass: HomeAssistant, state: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """What an NWS entry in local mode did last, and the dataset it used (#316).
+
+    The provider reports counts and one word (``NWSProvider.local_state``).
+    The dataset is named by its checksum and the NWS release it was built
+    from, which are the same on every installation.
+    """
+    if state is None:
+        return None
+    dataset = async_get_zone_data(hass)
+    return {
+        **state,
+        "zone_dataset": {
+            "loaded": dataset.loaded,
+            "sha256": dataset.sha256,
+            "release_date": dataset.release_date,
+        },
+    }
 
 
 def _resolved_changes(

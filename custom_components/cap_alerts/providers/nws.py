@@ -132,9 +132,12 @@ CANCEL_LOOKBACK = timedelta(hours=6)
 # Ceiling on absent alerts still eligible for cancellation discovery. Ids whose
 # alert published an expiry age out on their own; one that published none never
 # does, so without a cap a source omitting ``expires`` could grow this set for
-# the life of the config entry. A zone tracks single-digit concurrent alerts, so
-# this is far above any real working set and exists only to bound the pathology.
-_MAX_CANCELLABLE_IDS = 256
+# the life of the config entry. It exists only to bound that pathology and is far
+# above any real working set: a zone tracks single-digit concurrent alerts, and
+# an entry in local mode (#316), whatever its radius, no more than the country
+# has, which was 758 on a busy day (2026-12-13). It must not be reached by a
+# real set: an alert shed here loses its place, and counts as at the position.
+_MAX_CANCELLABLE_IDS = 4096
 
 
 def _carry_over(
@@ -689,6 +692,49 @@ class NWSProvider:
     def conventions(self) -> Mapping[str, SourceConventions]:
         return _CONVENTIONS
 
+    def export_state(self) -> dict[str, Any]:
+        """Where each alert was placed, for the restore file (``RestorableProvider``).
+
+        An alert that leaves the replies while Home Assistant is down is held
+        until it expires, as one that leaves them while it runs is. Without
+        this the place of the first would be lost, and it would count as at
+        the position for as long as it is held. Empty outside local mode.
+        """
+        if not self.placement:
+            return {}
+        return {
+            "placed": {
+                alert_id: {"km": km, "expires": self._tracked.get(alert_id, "")}
+                for alert_id, km in self.placement.items()
+            }
+        }
+
+    def restore_state(self, state: Mapping[str, Any]) -> None:
+        """Take the places back, in local mode only. What cannot be read is dropped.
+
+        The alerts are tracked again too, which is what a place is kept by. So
+        one that was cancelled while Home Assistant was down is found to be.
+        """
+        placed = state.get("placed")
+        if self.local is None or not isinstance(placed, Mapping):
+            return
+        placement: dict[str, float | None] = {}
+        for alert_id, saved in placed.items():
+            if not isinstance(saved, Mapping):
+                continue
+            km, expires = saved.get("km"), saved.get("expires")
+            if not isinstance(expires, str):
+                continue
+            if km is not None and (
+                isinstance(km, bool)
+                or not isinstance(km, (int, float))
+                or not 0 <= km <= _EVERYWHERE_KM
+            ):
+                continue
+            placement[alert_id] = km
+            self._tracked[alert_id] = expires
+        self.placement = placement or None
+
     @property
     def places_alerts(self) -> bool:
         """Whether this entry's alerts are placed against its position (#316).
@@ -697,7 +743,7 @@ class NWSProvider:
         provider places alerts can be given a count of nearby alerts and a
         count of all within the radius beside the count at the position, and
         a distance on every alert, without the platform knowing which
-        provider this is. Nothing reads it yet.
+        provider this is.
         """
         return self.local is not None
 

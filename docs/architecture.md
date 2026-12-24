@@ -737,7 +737,10 @@ differs, and that predicate is the declared field of a
   records and handed back through `restore_state` before the first fetch. The
   poll time is saved with the claims, so they age across the downtime as if
   nothing had stopped. With no file, or one that cannot be read, the provider
-  mints as on a first poll.
+  mints as on a first poll. NWS local mode uses the same file for how far each
+  alert is from the entry's position (#430): an alert that leaves the feed while
+  Home Assistant is down is held to its expiry, and without its place it would
+  count as at the position until then.
 - **Country-wide mode keeps the full-set key** and therefore still splits an
   episode when the footprint moves. Known limitation for both senders, accepted
   because exploding per region there would turn France into roughly 150 entities.
@@ -1658,6 +1661,13 @@ municipality, and the sender and identifier, since a BBK MoWaS sender is the
 district's station code and the identifier repeats it. The alert keeps its id,
 event and timestamps. Each convention row counts its senders instead of naming
 them, and the geocode-prefix filter shows how many prefixes are set, not which.
+An NWS entry in local mode (#316) asks by a list of zones around an offset
+position. The list is the position to within that offset, so the endpoint is
+rendered as `…/alerts/active?zone=**REDACTED**`, a zone code in the last failure
+message is replaced, and what the mode did is reported in counts: how many lists
+were asked, and how many alerts are at the position, nearby or not placed.
+The distances are not in it: an alert's area is public, so the distances to a
+few of them are the position.
 Credential keys
 go through the same list even though no shipped provider authenticates today.
 Alert body text and geometry are omitted outright — they are large, and
@@ -2000,6 +2010,11 @@ for templates and the card. `geocodes` joined it in 0.6.1 (#245): it grows with
 the area count, and every known consumer reads it off the live state, which the
 exclusion never touches. Exporters fed by `state_changed` (InfluxDB, MQTT
 statestream) still receive it in full; only the recorder's history goes without.
+`distance_km` (#430) is unrecorded for another reason: not its size but that it
+changes when nothing else does. The recorder stores a set of attributes once and
+points later states at it while it stays the same, and a tracker on the move has
+a new distance to every alert on each poll, which would store the text of every
+one of them again.
 The budget is 15,800 rather than 16,384, reserving 584 bytes for the
 `friendly_name` and `icon` HA appends after `extra_state_attributes` returns.
 
