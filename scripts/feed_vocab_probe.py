@@ -322,6 +322,7 @@ SPEC_VOCAB: dict[str, dict[str, list[str]]] = {
             "RAIN",
             "HAIL",
             "SNOWFALL",
+            "SNOWDRIFT",
             "ICE",
             "GLAZE",
             "SLIPPERINESS",

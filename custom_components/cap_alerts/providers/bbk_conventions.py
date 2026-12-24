@@ -25,6 +25,10 @@ _BBK_DWD_GROUP_ICONS: dict[str, str] = {
     "RAIN": "mdi:weather-pouring",
     "HAIL": "mdi:weather-hail",
     "SNOWFALL": "mdi:snowflake",
+    # First seen 2026-12-23 (#520), and gone from the feed before its event
+    # text could be read. Mapped as SNOWFALL is, so the icon does not depend
+    # on that wording.
+    "SNOWDRIFT": "mdi:snowflake",
     "ICE": "mdi:snowflake-melt",
     "GLAZE": "mdi:snowflake-melt",
     # A "MARKANTE GLÄTTE" warning carries both of these and neither ICE nor
