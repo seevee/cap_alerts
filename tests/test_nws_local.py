@@ -1921,3 +1921,45 @@ async def test_a_segment_that_cannot_be_placed_never_supplies_the_text_but_keeps
     assert segments["Near segment."]["distance_km"] > 0.0
     assert "distance_km" not in segments["Unknown zone."]
     assert provider.placement == {alert.id: None}
+
+
+@pytest.mark.parametrize("action", ["CAN", "UPG"])
+@pytest.mark.parametrize("cancelled_last", [True, False])
+async def test_a_warning_cancelled_here_and_running_nearby_is_nearby(
+    lattice, monkeypatch, action, cancelled_last
+):
+    """NWS ends a warning for some of its zones and keeps the message that says
+    so listed for hours beside the one that carries on. The alert is made of
+    the second alone, and so is where it is: for an entry in a cancelled zone
+    it is no longer at the position."""
+    here = _number(*_HOME)
+    ends = "2099-01-01T06:00:00+00:00"
+    over, on = _segment(5, here, "Over.", ends), _segment(5, here + 2, "On.", ends)
+    vtec = over["properties"]["parameters"]["VTEC"]
+    vtec[0] = vtec[0].replace("/O.NEW.", f"/O.{action}.")
+    provider = _provider(lattice)
+    feed = [on, over] if cancelled_last else [over, on]
+
+    alerts = await _poll(provider, _NWS(feed), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "On."
+    assert provider.placement[alert.id] == pytest.approx(63.7, abs=0.5)
+
+
+async def test_a_test_message_says_nothing_of_where_the_warning_is(
+    lattice, monkeypatch
+):
+    """It is dropped before the merge, even with the event number of a warning
+    that is running, and its zones are not the warning's."""
+    here = _number(*_HOME)
+    ends = "2099-01-01T06:00:00+00:00"
+    drill, real = _segment(5, here, "Test.", ends), _segment(5, here + 2, "On.", ends)
+    drill["properties"]["status"] = "Test"
+    provider = _provider(lattice)
+
+    alerts = await _poll(provider, _NWS([drill, real]), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "On."
+    assert provider.placement[alert.id] == pytest.approx(63.7, abs=0.5)

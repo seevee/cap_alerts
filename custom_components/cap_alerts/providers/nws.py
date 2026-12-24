@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -316,12 +317,12 @@ class _LocalReply:
     beyond: set[str]
     # Every alert in the replies, by ID, with its published expiry.
     area: dict[str, str]
-    # How far each alert returned is from the position, by ID: 0 for one that
-    # applies at the position, ``None`` for one that could not be placed.
-    distances: dict[str, float | None]
-    # The same for each record on its own, by its CAP identifier. The records
-    # of one event share an ID, and the segment merge (#463) reads this to
-    # take the content from the record written for the position.
+    # How far each record returned is from the position, by its CAP identifier,
+    # without which a record is not read at all: 0 for one that applies at the
+    # position, ``None`` for one that could not be placed. By record and not by
+    # alert, since the records of one event share an ID. The segment merge
+    # (#463) reads this to take the content from the record written for the
+    # position, and ``_placed_km`` to place what the merge made.
     by_message: dict[str, float | None]
 
 
@@ -350,6 +351,20 @@ def _nearer(one: float | None, other: float | None) -> float | None:
     if one is None or other is None:
         return None
     return min(one, other)
+
+
+def _placed_km(alert: CAPAlert, by_message: Mapping[str, float | None]) -> float | None:
+    """How far an alert is from the position, by the messages it is made of.
+
+    A merged alert lists those in ``segments``; any other is one message. Read
+    after the merge and not before it, because the merge leaves messages out
+    that would place the alert wrongly. NWS keeps the message that cancels a
+    warning for some zones listed while the warning runs on in others, and an
+    entry in a cancelled zone would have it as at the position.
+    """
+    parts = [part["identifier"] for part in alert.segments]
+    places = [by_message.get(part) for part in parts or [alert.identifier]]
+    return functools.reduce(_nearer, places)
 
 
 def _setting(options: Mapping[str, Any], key: str, default: float) -> float:
@@ -824,10 +839,6 @@ class NWSProvider:
 
         # Runs after pagination completes, never per page: a product and the
         # re-issue superseding it can land on either side of a page boundary.
-        # The merge gives a re-issued product an ID of its own. Its distance
-        # was worked out under the ID its record came with, so that is kept
-        # by the message's identifier, which the merge leaves alone.
-        came_as = {a.identifier: a.id for a in alerts if a.identifier}
         # In local mode the segments of one event come back for every zone in
         # reach, and the merge takes the content from the one nearest the
         # position (#463). Where the service matched, it is left to choose.
@@ -882,7 +893,7 @@ class NWSProvider:
                 if alert_id in last
             }
             for alert in alerts:
-                distance = local.distances.get(came_as.get(alert.identifier, alert.id))
+                distance = _placed_km(alert, local.by_message)
                 before = last.get(alert.id)
                 if distance and before and abs(distance - before) < _DISTANCE_STEP_KM:
                     distance = before
@@ -1050,9 +1061,7 @@ class NWSProvider:
         limit = self._limit
 
         loop = asyncio.get_running_loop()
-        nothing = _LocalReply(
-            alerts=[], parts=[], beyond=set(), area={}, distances={}, by_message={}
-        )
+        nothing = _LocalReply(alerts=[], parts=[], beyond=set(), area={}, by_message={})
         unusable = "NWS local mode: the position, radius or hysteresis is not usable"
 
         def covered() -> bool:
@@ -1142,7 +1151,6 @@ class NWSProvider:
         # reply covers the whole area asked about, and a record that cannot
         # be placed at all is kept by ``place_alerts`` as possibly here.
         alerts = []
-        distances: dict[str, float | None] = {}
         by_message: dict[str, float | None] = {}
         unreadable = 0
         for where in placed:
@@ -1151,12 +1159,7 @@ class NWSProvider:
                 unreadable += 1
                 continue
             alerts.append(alert)
-            distance = _reported_km(where.here, where.distance_km)
-            if alert.identifier:
-                by_message[alert.identifier] = distance
-            if alert.id in distances:
-                distance = _nearer(distances[alert.id], distance)
-            distances[alert.id] = distance
+            by_message[alert.identifier] = _reported_km(where.here, where.distance_km)
         self._set_aside(unreadable)
         self._last_poll["unreadable_records"] = unreadable
         area = dict(found for found in map(_feature_id, features) if found)
@@ -1165,7 +1168,6 @@ class NWSProvider:
             parts=parts,
             beyond=set(area) - {alert.id for alert in alerts},
             area=area,
-            distances=distances,
             by_message=by_message,
         )
 
