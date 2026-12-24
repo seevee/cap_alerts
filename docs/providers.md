@@ -154,7 +154,8 @@ Red → `extreme`.
 
 **How alerts end.** No GDACS alert carries an `expires`, so one ends when it
 leaves the feed. Retention scales with significance: days for a major
-earthquake, a year for a drought.
+earthquake, a year for a drought. When one of the two indexes fails, its last
+good read stands in for up to 90 minutes, so its alerts don't end on an outage.
 
 ## BBK
 

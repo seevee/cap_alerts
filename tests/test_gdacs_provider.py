@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from custom_components.cap_alerts.const import (
     CONF_GDACS_EVENT_TYPES,
     CONF_GPS_LOC,
     CONF_TIMEOUT,
+    GDACS_INDEX_STAND_IN_LIMIT,
     GDACS_RSS_24H_URL,
     GDACS_RSS_CURRENT_URL,
 )
@@ -835,6 +837,131 @@ async def test_a_dead_index_is_warned_about_once_per_streak(caplog):
         responses[GDACS_RSS_24H_URL] = (503, "")
         await fetch()
         assert len(unavailable()) == 2
+
+
+# ---------------------------------------------------------------------------
+# A failed index (#523)
+# ---------------------------------------------------------------------------
+
+
+class _Polls:
+    """One provider polled repeatedly over the same session and cache."""
+
+    def __init__(self, responses: dict[str, Any], monkeypatch) -> None:
+        self.session = StubSession(responses)
+        self.provider = GDACSProvider()
+        self.cache = CAPContentCache()
+        self.clock = 1000.0
+        monkeypatch.setattr(_gdacs_mod, "monotonic", lambda: self.clock)
+
+    async def poll(
+        self,
+        *,
+        after: timedelta = timedelta(minutes=5),
+        options: dict[str, Any] | None = None,
+    ) -> set[str]:
+        self.clock += after.total_seconds()
+        alerts = await self.provider.async_fetch(
+            self.session,  # type: ignore[arg-type]
+            {},
+            {} if options is None else options,
+            cap_content_cache=self.cache,
+        )
+        return {a.id for a in alerts}
+
+
+_ORANGE_UP = {_alert_id(_EQ_RED), _alert_id(_TC_ORANGE)}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_current_index_does_not_end_its_alerts(monkeypatch):
+    """The polls of 2026-12-14: the current-events index answers, is reset,
+    answers. Its alerts have no ``expires``, so absent from the middle poll
+    they would end and be issued again."""
+    responses = _full_responses()
+    live = responses[GDACS_RSS_CURRENT_URL]
+    responses[GDACS_RSS_CURRENT_URL] = [live, (503, ""), live]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(3)] == [_ORANGE_UP] * 3
+
+
+@pytest.mark.asyncio
+async def test_a_failed_24h_index_does_not_end_its_alerts(monkeypatch):
+    responses = _full_responses()
+    responses[GDACS_RSS_24H_URL] = [responses[GDACS_RSS_24H_URL], (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    first = await polls.poll(options=_ALL_LEVELS)
+    assert _alert_id(_EQ_24H_ONLY) in first
+    assert await polls.poll(options=_ALL_LEVELS) == first
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_index_is_stood_in_for_too(monkeypatch):
+    responses = _full_responses()
+    responses[GDACS_RSS_CURRENT_URL] = [responses[GDACS_RSS_CURRENT_URL], "<rss><"]
+    polls = _Polls(responses, monkeypatch)
+    assert [await polls.poll() for _ in range(2)] == [_ORANGE_UP] * 2
+
+
+@pytest.mark.asyncio
+async def test_the_stand_in_ends_at_its_limit(monkeypatch, caplog):
+    responses = _full_responses()
+    responses[GDACS_RSS_CURRENT_URL] = [
+        responses[GDACS_RSS_CURRENT_URL],
+        (503, ""),
+        (503, ""),
+        (503, ""),
+    ]
+    polls = _Polls(responses, monkeypatch)
+    with caplog.at_level(logging.WARNING, logger="custom_components.cap_alerts"):
+        assert await polls.poll() == _ORANGE_UP
+        just_inside = GDACS_INDEX_STAND_IN_LIMIT - timedelta(seconds=1)
+        assert await polls.poll(after=just_inside) == _ORANGE_UP
+        gone = await polls.poll(after=timedelta(seconds=1))
+        assert gone < _ORANGE_UP
+        assert await polls.poll() == gone
+    # One warning per stage of the streak, not one per poll.
+    messages = [r.message for r in caplog.records if "index unavailable" in r.message]
+    assert len(messages) == 2
+    assert "its last read stands in" in messages[0]
+    assert "continuing without it" in messages[1]
+
+
+@pytest.mark.asyncio
+async def test_a_good_read_restarts_the_stand_in(monkeypatch):
+    """The bound runs from the last read that answered, not the first."""
+    responses = _full_responses()
+    live = responses[GDACS_RSS_CURRENT_URL]
+    responses[GDACS_RSS_CURRENT_URL] = [live, live, (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    await polls.poll()
+    await polls.poll(after=GDACS_INDEX_STAND_IN_LIMIT)
+    assert await polls.poll(after=timedelta(minutes=30)) == _ORANGE_UP
+
+
+@pytest.mark.asyncio
+async def test_a_read_under_other_filters_does_not_stand_in(monkeypatch):
+    """The kept items passed the filters of the poll that read them. After
+    the floor is raised they are not this poll's, whatever their level."""
+    responses = _full_responses()
+    responses[GDACS_RSS_CURRENT_URL] = [responses[GDACS_RSS_CURRENT_URL], (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    everything = await polls.poll(options=_ALL_LEVELS)
+    raised = await polls.poll(options={CONF_ALERT_LEVEL: "Red"})
+    assert raised < everything
+    assert _alert_id(_TC_ORANGE) not in raised
+
+
+@pytest.mark.asyncio
+async def test_both_indexes_failing_still_fails_the_poll(monkeypatch):
+    """A stand-in for both would be a poll that never fails."""
+    responses = _full_responses()
+    responses[GDACS_RSS_CURRENT_URL] = [responses[GDACS_RSS_CURRENT_URL], (503, "")]
+    responses[GDACS_RSS_24H_URL] = [responses[GDACS_RSS_24H_URL], (503, "")]
+    polls = _Polls(responses, monkeypatch)
+    await polls.poll()
+    with pytest.raises(ProviderError, match="no index available"):
+        await polls.poll()
 
 
 def test_gps_filter_fails_loud_on_point_only_geometry():

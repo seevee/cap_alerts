@@ -487,6 +487,19 @@ WMO_LANGUAGES: tuple[str, ...] = (
 GDACS_RSS_CURRENT_URL = "https://www.gdacs.org/xml/rss.xml"
 GDACS_RSS_24H_URL = "https://www.gdacs.org/xml/rss_24h.xml"
 
+# How long an index that fails may be stood in for by its last good read (#523). No
+# GDACS alert carries an ``expires``, so without a stand-in one failed index
+# ends every alert only it lists and the next good read creates them again:
+# on 2026-12-14 a connection reset on ``rss.xml``, with ``rss_24h.xml``
+# answering, ended four droughts twice and re-issued them five minutes later.
+# What the stand-in costs is that an event GDACS withdraws during the outage
+# stays in sight until the index answers or the bound runs out. The bound is
+# BBK's (``BBK_INDEX_STAND_IN_LIMIT``), not a measurement: the longest run of
+# failed GDACS polls on record is 15 minutes. Past it the index's alerts go
+# absent as they did before, so an index that went away for good does not
+# keep its last items in sight forever.
+GDACS_INDEX_STAND_IN_LIMIT = timedelta(minutes=90)
+
 # Per-event geometry, keyed by the episode the RSS item names. The episode id
 # in the path makes each URL immutable, so the shared content cache can hold
 # it until the event actually revises. 2.5–10.6 KiB for every hazard type

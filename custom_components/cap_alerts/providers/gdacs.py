@@ -52,6 +52,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from time import monotonic
 from typing import Any
 
 import aiohttp
@@ -69,6 +70,7 @@ from ..const import (
     GDACS_DEFAULT_ALERT_LEVEL,
     GDACS_EVENT_TYPES,
     GDACS_GEOJSON_URL,
+    GDACS_INDEX_STAND_IN_LIMIT,
     GDACS_RSS_24H_URL,
     GDACS_RSS_CURRENT_URL,
 )
@@ -494,6 +496,8 @@ def _build_alert(
 
 # ``(polygon rings, points)`` as _shapes_from_geojson returns them.
 _Shapes = tuple[list[list[list[float]]], list[list[float]]]
+# The two RSS-stage filters an index was read under: event types, level floor.
+_Filters = tuple[tuple[str, ...], str]
 
 
 class GDACSProvider:
@@ -512,9 +516,16 @@ class GDACSProvider:
 
     def __init__(self) -> None:
         self._last_shapes: dict[tuple[str, str], _Shapes] = {}
-        # Per index URL: whether its current failure streak has been logged,
-        # so a dead index costs one warning rather than one per poll.
-        self._index_warned: dict[str, bool] = {}
+        # Per index URL: which stage of its current failure streak has been
+        # logged (stood in for, then gone without), so a dead index costs one
+        # warning per stage rather than one per poll.
+        self._index_warned: dict[str, str] = {}
+        # Per index URL: when it last answered (monotonic seconds), the filters
+        # it was read under and the items that passed them, to stand in while
+        # it fails.
+        self._index_reads: dict[
+            str, tuple[float, _Filters, tuple[_IndexItem, ...]]
+        ] = {}
 
     @property
     def name(self) -> str:
@@ -573,37 +584,57 @@ class GDACSProvider:
         # Unset means the Orange floor, not "no floor" — see the constant. This
         # is the only GDACS option whose default narrows rather than widens.
         min_level = str(options.get(CONF_ALERT_LEVEL) or GDACS_DEFAULT_ALERT_LEVEL)
-        batches: list[list[_IndexItem]] = []
+        filters: _Filters = (tuple(event_types or ()), min_level)
+        now = monotonic()
+        batches: list[Sequence[_IndexItem]] = []
         failures: dict[str, str] = {}
         for url, body in zip((GDACS_RSS_CURRENT_URL, GDACS_RSS_24H_URL), bodies):
             if isinstance(body, BaseException):
                 failures[url] = str(body)
                 continue
             try:
-                batches.append(
-                    _parse_index(body, event_types=event_types, min_level=min_level)
-                )
+                batch = _parse_index(body, event_types=event_types, min_level=min_level)
             except (ET.ParseError, DefusedXmlException) as err:
                 failures[url] = f"malformed XML: {err}"
             else:
-                self._index_warned[url] = False
+                batches.append(batch)
+                self._index_reads[url] = (now, filters, tuple(batch))
+                self._index_warned.pop(url, None)
 
-        # One index failing is survivable and the union degrades to the other:
-        # losing the current-events feed costs the long-lived events, losing
-        # the 24-hour feed costs the sub-threshold ones. Losing both leaves
-        # nothing to distinguish an outage from a world with no disasters in
-        # it, and the coordinator must not read that as every alert ending.
+        # Both indexes failing leaves nothing to distinguish an outage from a
+        # world with no disasters in it, and the coordinator must not read
+        # that as every alert ending.
         if not batches:
             detail = "; ".join(f"{u}: {why}" for u, why in failures.items())
             raise ProviderError(f"GDACS: no index available ({detail})")
+        # One index failing says nothing about the events only it lists (the
+        # long-lived ones for the current-events feed, the sub-threshold ones
+        # for the 24-hour feed), and with no ``expires`` they would end on its
+        # silence. Its last good read stands in until the bound runs out; a
+        # read made under other filters is not this poll's and is not used.
+        limit = GDACS_INDEX_STAND_IN_LIMIT.total_seconds()
         for url, why in failures.items():
-            if not self._index_warned.get(url):
+            last = self._index_reads.get(url)
+            if last is not None and last[1] == filters and now - last[0] < limit:
+                batches.append(last[2])
+                stage = "stand_in"
+            else:
+                stage = "without"
+            if self._index_warned.get(url) == stage:
+                continue
+            self._index_warned[url] = stage
+            if stage == "stand_in":
+                _LOGGER.warning(
+                    "GDACS: index unavailable, its last read stands in: %s: %s",
+                    url,
+                    why,
+                )
+            else:
                 _LOGGER.warning(
                     "GDACS: index unavailable, continuing without it: %s: %s",
                     url,
                     why,
                 )
-                self._index_warned[url] = True
 
         items = _merge_indexes(*batches)
         if not items:
