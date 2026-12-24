@@ -72,7 +72,13 @@ _RECORDER_EXCLUDED = frozenset({"attribution", "restored", "supported_features"}
 # ``segments`` repeats the text of every segment of a multi-segment NWS product
 # (issue #463), so it grows with the segment count: 11 on one event in the
 # 2026-12-03 national feed. The alert's own ``description`` is recorded as ever.
-UNRECORDED_ATTRIBUTES = frozenset({"parameters", "geocodes", "segments"})
+#
+# ``distance_km`` is small, and left out for the opposite reason: it changes
+# while the rest does not. The recorder stores an alert's attributes once and
+# points later states at them for as long as they are the same. For a tracker
+# on the move the distance to every alert held is new on each poll, and
+# recording it would store the whole text of each of them again every time.
+UNRECORDED_ATTRIBUTES = frozenset({"parameters", "geocodes", "segments", "distance_km"})
 
 # Long-form text, in the order it is spent. Both alternates go before either
 # primary — the primary is the language the user asked for. The area list sits

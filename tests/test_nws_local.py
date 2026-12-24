@@ -20,6 +20,7 @@ tall and 43 km wide.
 
 from __future__ import annotations
 
+import json
 import random
 import threading
 from datetime import timedelta
@@ -1921,3 +1922,119 @@ async def test_a_segment_that_cannot_be_placed_never_supplies_the_text_but_keeps
     assert segments["Near segment."]["distance_km"] > 0.0
     assert "distance_km" not in segments["Unknown zone."]
     assert provider.placement == {alert.id: None}
+
+
+@pytest.mark.parametrize("action", ["CAN", "UPG"])
+@pytest.mark.parametrize("cancelled_last", [True, False])
+async def test_a_warning_cancelled_here_and_running_nearby_is_nearby(
+    lattice, monkeypatch, action, cancelled_last
+):
+    """NWS ends a warning for some of its zones and keeps the message that says
+    so listed for hours beside the one that carries on. The alert is made of
+    the second alone, and so is where it is: for an entry in a cancelled zone
+    it is no longer at the position."""
+    here = _number(*_HOME)
+    ends = "2099-01-01T06:00:00+00:00"
+    over, on = _segment(5, here, "Over.", ends), _segment(5, here + 2, "On.", ends)
+    vtec = over["properties"]["parameters"]["VTEC"]
+    vtec[0] = vtec[0].replace("/O.NEW.", f"/O.{action}.")
+    provider = _provider(lattice)
+    feed = [on, over] if cancelled_last else [over, on]
+
+    alerts = await _poll(provider, _NWS(feed), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "On."
+    assert provider.placement[alert.id] == pytest.approx(63.7, abs=0.5)
+
+
+async def test_a_test_message_says_nothing_of_where_the_warning_is(
+    lattice, monkeypatch
+):
+    """It is dropped before the merge, even with the event number of a warning
+    that is running, and its zones are not the warning's."""
+    here = _number(*_HOME)
+    ends = "2099-01-01T06:00:00+00:00"
+    drill, real = _segment(5, here, "Test.", ends), _segment(5, here + 2, "On.", ends)
+    drill["properties"]["status"] = "Test"
+    provider = _provider(lattice)
+
+    alerts = await _poll(provider, _NWS([drill, real]), monkeypatch)
+
+    (alert,) = alerts
+    assert alert.description == "On."
+    assert provider.placement[alert.id] == pytest.approx(63.7, abs=0.5)
+
+
+# ---------------------------------------------------------------------------
+# What crosses a restart: where each alert was placed (#430)
+# ---------------------------------------------------------------------------
+
+
+async def test_the_places_are_saved_and_taken_back(lattice, monkeypatch):
+    here = _number(*_HOME)
+    unplaced = _alert(3, [here])
+    unplaced["properties"]["affectedZones"] = [f"{_ZONES_URL}/forecast/NYZ999"]
+    before = _provider(lattice)
+    records = [_alert(1, [here]), _alert(2, [here + 1]), unplaced]
+    await _poll(before, _NWS(records), monkeypatch)
+    assert sorted(map(str, before.placement.values())) == ["0.0", "21.2", "None"]
+
+    saved = json.loads(json.dumps(before.export_state()))
+    after = _provider(lattice)
+    after.restore_state(saved)
+
+    assert after.placement == before.placement
+    assert after._tracked == before._tracked
+    assert after.export_state() == saved
+
+
+def test_there_is_nothing_to_save_before_a_poll_or_outside_local_mode(lattice):
+    assert _provider(lattice).export_state() == {}
+    assert NWSProvider().export_state() == {}
+
+
+def test_places_saved_in_local_mode_are_not_taken_back_outside_it():
+    """The option was turned off across the restart."""
+    provider = NWSProvider()
+
+    provider.restore_state({"placed": {"a": {"km": 3.0, "expires": ""}}})
+
+    assert provider.placement is None
+    assert provider._tracked == {}
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {},
+        {"placed": None},
+        {"placed": ["a"]},
+        {"placed": "a"},
+        {"placed": {}},
+        {"placed": {"a": None}},
+        {"placed": {"a": 3.0}},
+        {"placed": {"a": {}}},
+        {"placed": {"a": {"km": 3.0}}},
+        {"placed": {"a": {"km": 3.0, "expires": None}}},
+        {"placed": {"a": {"km": "3.0", "expires": ""}}},
+        {"placed": {"a": {"km": True, "expires": ""}}},
+        {"placed": {"a": {"km": -0.1, "expires": ""}}},
+        {"placed": {"a": {"km": float("nan"), "expires": ""}}},
+        {"placed": {"a": {"km": float("inf"), "expires": ""}}},
+        {"placed": {"a": {"km": 10**400, "expires": ""}}},
+        {"placed": {"a": {"km": [3.0], "expires": ""}}},
+    ],
+)
+def test_a_saved_place_that_cannot_be_read_is_dropped(lattice, state):
+    """The file is on disk and can have been edited or damaged. One place that
+    cannot be read costs that place and no other."""
+    provider = _provider(lattice)
+    provider.restore_state(state)
+    assert provider.placement is None
+
+    good = {"km": 5.5, "expires": "2099-01-01T00:00:00+00:00"}
+    if isinstance(state.get("placed"), dict):
+        provider.restore_state({"placed": {**state["placed"], "good": good}})
+        assert provider.placement == {"good": 5.5}
+        assert set(provider._tracked) == {"good"}

@@ -139,6 +139,7 @@ def test_count_sensor_state_stays_the_total_with_a_breakdown_alongside(alert_fac
     earlier = (now - timedelta(hours=6)).isoformat()
 
     class FakeCoord:
+        provider = None  # places nothing, as most providers
         data: ClassVar[dict[str, Any]] = {
             "a": alert_factory(id="a", onset=earlier),
             "b": alert_factory(id="b", onset=soon),
@@ -157,6 +158,7 @@ def test_count_sensor_state_stays_the_total_with_a_breakdown_alongside(alert_fac
 
 def test_count_sensor_breakdown_with_no_data():
     class FakeCoord:
+        provider = None
         data = None
 
     class FakeSelf:
