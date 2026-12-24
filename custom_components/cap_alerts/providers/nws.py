@@ -2,19 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping
-from dataclasses import fields, replace
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
 from yarl import URL
 
-from ..const import CONF_GPS_LOC, CONF_ZONE_ID
+from ..const import (
+    CONF_GPS_LOC,
+    CONF_HYSTERESIS_PCT,
+    CONF_LOCAL_ZONES,
+    CONF_RADIUS_KM,
+    CONF_TRACKER_ENTITY,
+    CONF_ZONE_ID,
+    DEFAULT_HYSTERESIS_PCT,
+    DEFAULT_RADIUS_KM,
+)
 from ..conventions import (
     SourceConventions,
     StageContext,
@@ -24,9 +34,19 @@ from ..model import CAPAlert, geocodes_from
 from . import ProviderError, wants_test_messages
 from .cap import admits_status
 from .cap_content_cache import CAPContentCache
+from .gps import parse_gps
 from .nws_conventions import CONVENTIONS as _CONVENTIONS
 from .nws_conventions import NWS_MARINE_UGC_PREFIXES as _NWS_MARINE_UGC_PREFIXES
 from .nws_conventions import _parse_vtec
+from .nws_matching import (
+    REQUEST_LIMIT,
+    nearby_zones,
+    place_alerts,
+    request_codes,
+    split_codes,
+)
+from .nws_offset import MIN_HOLD_KM, LockStore, hold_km, offset_range_km
+from .nws_zones import ZoneSet
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +78,39 @@ _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 # How much of a text the service sent is repeated in a failure message.
 _QUOTED_CHARS = 200
 
+# A request naming many zones can fail with HTTP 500 where the same zones in
+# two requests succeed: NWS answered one naming 426 and failed on one naming
+# 462 (measured 2026-11-20). A list that fails so is asked again in halves,
+# down to this length. A shorter list that fails is the service failing, and
+# halving it further would only multiply the requests made during an outage.
+_SHORTEST_HALVED = 50
+# The length that was accepted after a halving is used for this long, and
+# then the full length is tried again. The limit is an undocumented failure
+# of the service and may move either way; without the memory an entry would
+# send one request it knows will fail on every poll, and with no end to it a
+# single passing failure would double the entry's requests until a restart.
+_HALVING_REMEMBERED = timedelta(hours=24)
+# A position with no zone near it is outside the service's coverage, which is
+# an ordinary place to be: there are no alerts there, nothing is asked, and
+# the poll says so. A traveller gets there with no alert left in range. The
+# one case that is not ordinary is a position that leaves coverage in a
+# single step while alerts are held, which is what a tracker reporting a
+# place it is not at looks like, and also what a flight looks like. It cannot
+# be told which. For this long the entry goes on answering for the last
+# position it believed, with live data, so that a warning issued there in the
+# meantime still arrives; after it, the new position is believed.
+_OUT_OF_REACH_HOLD = timedelta(minutes=15)
+# A distance already reported for an alert is kept until the new one differs
+# by this much. A phone lying still reports a position that wanders by tens
+# of metres; without this each wander would rewrite the distance of every
+# alert held. Whether an alert applies at the position is never held back.
+_DISTANCE_STEP_KM = 0.5
+# The widest circle the zone lookup accepts.
+_WIDEST_KM = 100_000.0
+# The radius has no upper limit. No two places on Earth are farther apart
+# than this, so a larger radius reaches nothing more and is read as this one.
+_EVERYWHERE_KM = 20_000.0
+
 # What reading a record that is not shaped as an alert can raise.
 _UNREADABLE = (
     AttributeError,
@@ -81,6 +134,29 @@ CANCEL_LOOKBACK = timedelta(hours=6)
 # the life of the config entry. A zone tracks single-digit concurrent alerts, so
 # this is far above any real working set and exists only to bound the pathology.
 _MAX_CANCELLABLE_IDS = 256
+
+
+def _carry_over(
+    current: dict[str, str], previous: dict[str, str], gone: set[str], now: datetime
+) -> dict[str, str]:
+    """``current`` plus the IDs of ``previous`` that may still be cancelled.
+
+    Absent-but-still-cancellable IDs are carried newest first, so the cap
+    sheds the ones that have gone longest without a cancellation. ``gone``
+    are IDs that need no further lookup.
+    """
+    kept = dict(current)
+    carried = 0
+    for alert_id, expires in reversed(previous.items()):
+        if alert_id in kept or alert_id in gone:
+            continue
+        if not _still_cancellable(expires, now):
+            continue
+        if carried >= _MAX_CANCELLABLE_IDS:
+            break
+        kept[alert_id] = expires
+        carried += 1
+    return kept
 
 
 def _still_cancellable(expires: str, now: datetime) -> bool:
@@ -180,6 +256,127 @@ def _parameters(props: dict[str, Any]) -> dict[str, Any] | None:
         **(props.get("parameters") or {}),
     }
     return merged or None
+
+
+class _StatusError(ProviderError):
+    """NWS answered with a status other than 200."""
+
+    def __init__(self, status: int) -> None:
+        # No URL in the message: in GPS and tracker modes it carries the
+        # coordinates, and the message is kept for diagnostics.
+        super().__init__(f"NWS API returned {status}")
+        self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class LocalZones:
+    """What the host supplies so that an entry can run in local mode (#316).
+
+    ``zones`` returns the dataset, loading it if need be, and raises
+    ``ProviderError`` when there is none to use. It is called on every poll,
+    so a dataset replaced on disk is taken up without a restart. ``locks``
+    holds the lock records, which every entry in local mode shares, and
+    ``owner`` is the name this entry has its record in force under. Keeping
+    the records between restarts is the host's business: ``after_lock``,
+    when given, is called on the event loop once each poll has its lock
+    record, whether or not the poll then succeeds, so that a record just
+    made can be written down. ``fixed_points``, when given, is called on the
+    event loop on every poll and returns the places the installation has
+    configured, the home first, as ``(lat, lon)``; a record is seeded on
+    each. ``remember`` is the entry's setting for remembering lock records.
+    """
+
+    zones: Callable[[], Awaitable[ZoneSet]]
+    locks: LockStore
+    after_lock: Callable[[], object] | None = None
+    owner: str = ""
+    fixed_points: Callable[[], Sequence[tuple[float, float]]] | None = None
+    remember: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class _LocalPoll:
+    """One poll's settings in local mode, read and checked."""
+
+    lat: float
+    lon: float
+    radius_km: float
+    hysteresis_pct: float
+    min_hold_km: float
+
+
+@dataclass(frozen=True, slots=True)
+class _LocalReply:
+    """What one local-mode poll produced."""
+
+    alerts: list[CAPAlert]
+    # The zone lists asked about; the cancellation lookup asks the same.
+    parts: list[list[str]]
+    # IDs of alerts in the replies that lie beyond the radius.
+    beyond: set[str]
+    # Every alert in the replies, by ID, with its published expiry.
+    area: dict[str, str]
+    # How far each alert returned is from the position, by ID: 0 for one that
+    # applies at the position, ``None`` for one that could not be placed.
+    distances: dict[str, float | None]
+    # The same for each record on its own, by its CAP identifier. The records
+    # of one event share an ID, and the segment merge (#463) reads this to
+    # take the content from the record written for the position.
+    by_message: dict[str, float | None]
+
+
+def _reported_km(here: bool, distance_km: float | None) -> float | None:
+    """The distance reported for one placed record, to a tenth of a kilometre.
+
+    0 only for a record that applies at the position: that is decided by the
+    placing, and a record 40 metres outside it is not rounded into it.
+    """
+    if here:
+        return 0.0
+    if distance_km is None:
+        return None
+    return max(round(distance_km, 1), 0.1)
+
+
+def _nearer(one: float | None, other: float | None) -> float | None:
+    """The place of an event published as two records placed differently.
+
+    At the position if either part is. Otherwise unplaced if either part is,
+    since that part may be for the position. Otherwise as near as the
+    nearer part.
+    """
+    if one == 0.0 or other == 0.0:
+        return 0.0
+    if one is None or other is None:
+        return None
+    return min(one, other)
+
+
+def _setting(options: Mapping[str, Any], key: str, default: float) -> float:
+    """A number from the options, or ``ProviderError`` naming the setting."""
+    value = options.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ProviderError(f"NWS local mode: {key} is not a usable number")
+    try:
+        return float(value)
+    except OverflowError:
+        # A whole number too long to be a distance or a percentage.
+        raise ProviderError(f"NWS local mode: {key} is not a usable number") from None
+
+
+def _feature_id(feature: Any) -> tuple[str, str] | None:
+    """The alert ID a feature would be parsed to and its expiry, if readable."""
+    props = feature.get("properties") if isinstance(feature, dict) else None
+    if not isinstance(props, dict):
+        return None
+    try:
+        ident = _compute_alert_id(props)
+    except _UNREADABLE:
+        # A record too damaged to identify. It is one of hundreds for the
+        # area, most of them beyond the radius, and must not fail the poll.
+        return None
+    expires = props.get("expires")
+    return ident, expires if isinstance(expires, str) else ""
 
 
 def _names_an_alert(feature: Any) -> bool:
@@ -427,11 +624,47 @@ class NWSProvider:
         # alert by then: emitting a late cancellation past that point would
         # fire a second, unpaired ``incident_removed``.
         self._tracked: dict[str, str] = {}
+        # Set by the host when the entry may run in local mode (#316). The
+        # option turns the mode on; without this there is nothing to run it
+        # with, and the fetch fails rather than send the coordinates.
+        self.local: LocalZones | None = None
+        # Local mode only: every alert the last replies held for the area
+        # asked about, placed here or not, with its expiry. Whether the
+        # cancellation lookup is made is decided from this and never from
+        # ``_tracked``: which alerts lie within the radius depends on the
+        # position, and a request made only when one does would tell NWS so.
+        self._area: dict[str, str] = {}
+        # Local mode only: the longest zone list one request may name, and
+        # when a shorter one learned from a halving stops applying.
+        self._limit = REQUEST_LIMIT
+        self._limit_until: datetime | None = None
         # Whether the last poll set records aside, so that a run of such polls
         # is reported once and not on every poll.
         self._unreadable = False
         # The size of the page last read, for the ceiling over a whole query.
         self._page_bytes = 0
+        # Local mode only: how many alerts the last poll returned, and when
+        # the position was first found out of reach of every zone.
+        self._in_range = 0
+        self._left_at: datetime | None = None
+        # Local mode only: the last position found within coverage. Kept in
+        # memory and nowhere else.
+        self._believed: tuple[float, float] | None = None
+        # Local mode only, for the entities: how far each alert the entry
+        # holds is from the position, in kilometres, by alert ID. 0 for an
+        # alert that applies at the position; ``None`` for one that could not
+        # be placed, which may be for the position. ``None`` as a whole when
+        # the entry is not in local mode or has not polled yet. Worked out
+        # here from the position; it is never sent anywhere.
+        self.placement: dict[str, float | None] | None = None
+        # Local mode only, for the diagnostics download: what the last poll
+        # did, as counts and a word for where the position stood. Never a
+        # position, a zone code or anything of a lock record.
+        self._last_poll: dict[str, Any] = {
+            "position": "not_polled",
+            "zone_lists": 0,
+            "unreadable_records": 0,
+        }
 
     @property
     def name(self) -> str:
@@ -440,6 +673,52 @@ class NWSProvider:
     @property
     def conventions(self) -> Mapping[str, SourceConventions]:
         return _CONVENTIONS
+
+    @property
+    def places_alerts(self) -> bool:
+        """Whether this entry's alerts are placed against its position (#316).
+
+        For the entity platform, with ``placement``, so that an entry whose
+        provider places alerts can be given a count of nearby alerts and a
+        count of all within the radius beside the count at the position, and
+        a distance on every alert, without the platform knowing which
+        provider this is. Nothing reads it yet.
+        """
+        return self.local is not None
+
+    @property
+    def local_state(self) -> dict[str, Any] | None:
+        """Local mode's facts for the diagnostics download (#316).
+
+        ``None`` for an entry not in local mode. A diagnostics file is
+        pasted into public issues, so this holds counts and one word for
+        where the position stood, and nothing a place could be worked out
+        from: no position, no zone code, no lock record, no distance. The
+        distances together would fix the position to a few hundred metres.
+        """
+        local = self.local
+        if local is None:
+            return None
+        placed: dict[str, int] | None = None
+        if self.placement is not None:
+            values = list(self.placement.values())
+            unplaced = sum(1 for value in values if value is None)
+            nearby = sum(1 for value in values if value)
+            placed = {
+                "at_position": len(values) - unplaced - nearby,
+                "nearby": nearby,
+                "unplaced": unplaced,
+            }
+        return {
+            **self._last_poll,
+            # Whether NWS refused a list and shorter ones are in use. Not the
+            # length: it is half that of the list refused, and so says how
+            # many zones were asked about.
+            "lists_shortened": self._limit < REQUEST_LIMIT,
+            "alerts_in_area_asked": len(self._area),
+            "alerts_placed": placed,
+            "lock_records": len(local.locks),
+        }
 
     async def async_validate_config(
         self,
@@ -521,14 +800,19 @@ class NWSProvider:
         user_agent: str | None = None,
     ) -> list[CAPAlert]:
         """Fetch active alerts from NWS."""
-        url = self._build_url(config)
-        if not url:
-            return []
-
-        features = await self._features(session, url, user_agent=user_agent)
-        read = [_read_record(feature) for feature in features]
-        alerts = [alert for alert in read if alert is not None]
-        self._set_aside(len(read) - len(alerts))
+        poll = self._local_poll(config, options)
+        local: _LocalReply | None = None
+        if poll is None:
+            url = self._build_url(config)
+            if not url:
+                return []
+            features = await self._features(session, url, user_agent=user_agent)
+            read = [_read_record(feature) for feature in features]
+            alerts = [alert for alert in read if alert is not None]
+            self._set_aside(len(read) - len(alerts))
+        else:
+            local = await self._fetch_local(session, poll, user_agent=user_agent)
+            alerts = local.alerts
 
         # Test and Exercise products go before the re-issue merge and the
         # store's reference matching, so a drill cannot fold into, end, or
@@ -540,13 +824,35 @@ class NWSProvider:
 
         # Runs after pagination completes, never per page: a product and the
         # re-issue superseding it can land on either side of a page boundary.
-        ctx = StageContext(now=datetime.now(UTC))
+        # The merge gives a re-issued product an ID of its own. Its distance
+        # was worked out under the ID its record came with, so that is kept
+        # by the message's identifier, which the merge leaves alone.
+        came_as = {a.identifier: a.id for a in alerts if a.identifier}
+        # In local mode the segments of one event come back for every zone in
+        # reach, and the merge takes the content from the one nearest the
+        # position (#463). Where the service matched, it is left to choose.
+        ctx = StageContext(
+            now=datetime.now(UTC),
+            distances_km=local.by_message if local is not None else None,
+        )
         for run in _NWS_CONVENTIONS.stages_at("merge"):
             alerts = run(alerts, ctx)
 
+        # In local mode an alert beyond the radius is still running. A
+        # cancellation that names it (NWS cancels a warning over part of its
+        # area) ends nothing here, and it does not stay eligible for one
+        # either: it left the set because the position moved away from it,
+        # and the store has dropped it by then.
+        beyond = local.beyond if local is not None else set()
+        if local is not None:
+            self._in_range = len(alerts)
         active_ids = {a.id for a in alerts}
         cancellations = await self._fetch_cancellations(
-            session, config, active_ids, user_agent=user_agent
+            session,
+            config,
+            active_ids | beyond,
+            user_agent=user_agent,
+            parts=local.parts if local is not None else None,
         )
         cancellations = [
             c
@@ -555,20 +861,33 @@ class NWSProvider:
         ]
         cancelled_ids = {c.id for c in cancellations}
         now = datetime.now(UTC)
-        tracked = {a.id: a.expires for a in alerts}
-        # Carry over absent-but-still-cancellable ids, newest first, so the cap
-        # sheds the ones that have gone longest without a cancellation.
-        carried = 0
-        for alert_id, expires in reversed(self._tracked.items()):
-            if alert_id in tracked or alert_id in cancelled_ids:
-                continue
-            if not _still_cancellable(expires, now):
-                continue
-            if carried >= _MAX_CANCELLABLE_IDS:
-                break
-            tracked[alert_id] = expires
-            carried += 1
-        self._tracked = tracked
+        self._tracked = _carry_over(
+            {a.id: a.expires for a in alerts},
+            self._tracked,
+            cancelled_ids | beyond,
+            now,
+        )
+        self._area = (
+            _carry_over(local.area, self._area, set(), now) if local is not None else {}
+        )
+        if local is None:
+            self.placement = None
+        else:
+            # An alert absent from this poll that the store may still hold
+            # keeps the place it last had.
+            last = self.placement or {}
+            placement = {
+                alert_id: last[alert_id]
+                for alert_id in self._tracked
+                if alert_id in last
+            }
+            for alert in alerts:
+                distance = local.distances.get(came_as.get(alert.identifier, alert.id))
+                before = last.get(alert.id)
+                if distance and before and abs(distance - before) < _DISTANCE_STEP_KM:
+                    distance = before
+                placement[alert.id] = distance
+            self.placement = placement
         return alerts + cancellations
 
     async def _fetch_cancellations(
@@ -578,6 +897,7 @@ class NWSProvider:
         active_ids: set[str],
         *,
         user_agent: str | None = None,
+        parts: list[list[str]] | None = None,
     ) -> list[CAPAlert]:
         """Cancellations for alerts this provider returned last time.
 
@@ -609,28 +929,43 @@ class NWSProvider:
         all, so the error is swallowed rather than failing an otherwise good
         update. The id stays eligible (see ``_tracked``), so the next cycle's
         lookup retries the discovery rather than forgetting the alert.
+
+        ``parts`` is given in local mode: the zone lists the active alerts
+        were asked about. The lookup asks about the same zones, so it sends
+        no more of the position than the poll did.
         """
         previously_tracked = self._tracked
-        if not previously_tracked:
+        # In local mode the lookup is made whenever the area asked about has
+        # had an alert, whether or not one was within the radius (``_area``).
+        if not (previously_tracked if parts is None else self._area):
             return []
-        scope = self._build_scope(config)
-        if not scope:
-            return []
-
         since = (datetime.now(UTC) - CANCEL_LOOKBACK).strftime("%Y-%m-%dT%H:%M:%SZ")
-        url = f"{NWS_ALL_BASE}?message_type=cancel&{scope}&start={since}"
+        features: list[Any]
         try:
-            data = await self._fetch_page(session, url, user_agent=user_agent)
+            if parts is None:
+                scope = self._build_scope(config)
+                if not scope:
+                    return []
+                url = f"{NWS_ALL_BASE}?message_type=cancel&{scope}&start={since}"
+                data = await self._fetch_page(session, url, user_agent=user_agent)
+                found = data.get("features")
+                if not isinstance(found, list):
+                    raise ProviderError("NWS API returned no list of alerts")
+                features = found
+            else:
+                features = await self._zone_features(
+                    session,
+                    f"{NWS_ALL_BASE}?message_type=cancel&start={since}&zone=",
+                    parts,
+                    user_agent=user_agent,
+                    follow=False,
+                )
         except (ProviderError, aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.debug("nws: cancellation lookup failed, retaining alerts: %s", err)
             return []
 
-        found = data.get("features")
-        if not isinstance(found, list):
-            _LOGGER.debug("nws: cancellation lookup returned no list, retaining alerts")
-            return []
         out: list[CAPAlert] = []
-        for feature in found:
+        for feature in features:
             alert = _read_record(feature)
             if alert is None:
                 # A record that cannot be read ends nothing, and does not
@@ -639,6 +974,200 @@ class NWSProvider:
             if alert.id in previously_tracked and alert.id not in active_ids:
                 out.append(alert)
         return out
+
+    def _local_poll(
+        self, config: Mapping[str, Any], options: Mapping[str, Any]
+    ) -> _LocalPoll | None:
+        """This poll's settings when the entry runs in local mode, else ``None``.
+
+        Local mode is for an entry located by coordinates, fixed or a
+        tracker's; an entry configured by zone already asks by zone. A fixed
+        location does not move, so it has no hysteresis; every entry has the
+        minimum hold, which is how far it reaches for a record.
+
+        No message here carries the position or a setting's value: it is kept
+        as the entry's last failure and lands in diagnostics.
+        """
+        if not options.get(CONF_LOCAL_ZONES):
+            return None
+        if config.get(CONF_ZONE_ID) or not config.get(CONF_GPS_LOC):
+            return None
+        position = parse_gps(str(config[CONF_GPS_LOC]))
+        if position is None:
+            raise ProviderError("NWS local mode: the position could not be read")
+        tracker = CONF_TRACKER_ENTITY in config
+        return _LocalPoll(
+            lat=position[0],
+            lon=position[1],
+            radius_km=min(
+                _setting(options, CONF_RADIUS_KM, DEFAULT_RADIUS_KM), _EVERYWHERE_KM
+            ),
+            hysteresis_pct=(
+                _setting(options, CONF_HYSTERESIS_PCT, DEFAULT_HYSTERESIS_PCT)
+                if tracker
+                else 0.0
+            ),
+            # A fixed location too: it has to reach the record seeded on
+            # the home, which is rarely the same point to the metre.
+            min_hold_km=MIN_HOLD_KM,
+        )
+
+    async def _fetch_local(
+        self,
+        session: aiohttp.ClientSession,
+        poll: _LocalPoll,
+        *,
+        user_agent: str | None = None,
+    ) -> _LocalReply:
+        """The alerts within the radius, without sending the position (#316).
+
+        The request is calculated from the lock record's apparent centre and
+        the largest offset it could have, never from the position; the replies
+        are then placed against the position here. The zone lookups run in
+        the executor: at a wide radius they take longer than the event loop
+        should wait.
+
+        Fails when there is no dataset. It never falls back to ``point=``:
+        that would send the coordinates the mode exists to keep back.
+        """
+        local = self.local
+        if local is None:
+            raise ProviderError("NWS local mode: no zone data has been supplied")
+        zones = await local.zones()
+        locks = local.locks
+        now = datetime.now(UTC)
+        today = now.toordinal()
+        # Read here, on the event loop: the host looks at Home Assistant's
+        # own state for them. A host that fails to supply them stops nothing.
+        fixed_points: Sequence[tuple[float, float]] = ()
+        if local.fixed_points is not None:
+            try:
+                fixed_points = list(local.fixed_points())
+            except Exception:
+                _LOGGER.debug("nws: the fixed points could not be read", exc_info=True)
+        if self._limit_until is not None and now >= self._limit_until:
+            self._limit, self._limit_until = REQUEST_LIMIT, None
+        limit = self._limit
+
+        loop = asyncio.get_running_loop()
+        nothing = _LocalReply(
+            alerts=[], parts=[], beyond=set(), area={}, distances={}, by_message={}
+        )
+        unusable = "NWS local mode: the position, radius or hysteresis is not usable"
+
+        def covered() -> bool:
+            # Whether any zone is near enough that a request for this
+            # position could name it, wherever its offset fell: the radius,
+            # the hold, and the largest offset twice over. Worked out here
+            # from the position, and nothing of it is sent.
+            _smallest, largest = offset_range_km(poll.radius_km)
+            hold = max(hold_km(poll.radius_km, poll.hysteresis_pct), poll.min_hold_km)
+            widest = min(poll.radius_km + 2 * largest + hold, _WIDEST_KM)
+            return bool(nearby_zones(zones, poll.lat, poll.lon, widest))
+
+        try:
+            in_coverage = await loop.run_in_executor(None, covered)
+        except ValueError:
+            # The reason names the value refused, which may be the position.
+            raise ProviderError(unusable) from None
+        if in_coverage:
+            self._left_at = None
+            self._believed = (poll.lat, poll.lon)
+        else:
+            if self._left_at is None:
+                self._left_at = now
+            if (
+                not self._in_range
+                or self._believed is None
+                or now - self._left_at >= _OUT_OF_REACH_HOLD
+            ):
+                # Out of coverage, with nothing held or for long enough to
+                # be believed. No lock record is made for such a position.
+                self._polled("out_of_coverage", [])
+                return nothing
+            # See ``_OUT_OF_REACH_HOLD``: answer for the last believed
+            # position. What is asked is what was asked before the step.
+            poll = replace(poll, lat=self._believed[0], lon=self._believed[1])
+        position = poll
+        stood = "in_coverage" if in_coverage else "held_at_last_believed"
+
+        def calculate() -> list[list[str]]:
+            locks.claim(
+                local.owner, radius_km=position.radius_km, remember=local.remember
+            )
+            locks.seed(fixed_points, today=today)
+            lock = locks.lock_for(
+                position.lat,
+                position.lon,
+                radius_km=position.radius_km,
+                hysteresis_pct=position.hysteresis_pct,
+                today=today,
+                min_hold_km=position.min_hold_km,
+                owner=local.owner,
+            )
+            codes = request_codes(
+                zones, *lock.centre, lock.request_radius_km(position.radius_km)
+            )
+            return split_codes(codes, limit)
+
+        try:
+            parts = await loop.run_in_executor(None, calculate)
+        except ValueError:
+            raise ProviderError(unusable) from None
+        if local.after_lock is not None:
+            local.after_lock()
+        self._polled(stood, parts)
+        if not parts:
+            # Zones are near, and none is within reach of the centre drawn.
+            return nothing
+
+        features = await self._zone_features(
+            session, f"{NWS_API_BASE}?zone=", parts, user_agent=user_agent
+        )
+        try:
+            placed = await loop.run_in_executor(
+                None,
+                place_alerts,
+                zones,
+                features,
+                poll.lat,
+                poll.lon,
+                poll.radius_km,
+            )
+        except ValueError:
+            raise ProviderError(
+                "NWS local mode: the alerts could not be placed"
+            ) from None
+        # One of these records failing to parse must not fail the poll: the
+        # reply covers the whole area asked about, and a record that cannot
+        # be placed at all is kept by ``place_alerts`` as possibly here.
+        alerts = []
+        distances: dict[str, float | None] = {}
+        by_message: dict[str, float | None] = {}
+        unreadable = 0
+        for where in placed:
+            alert = _read_record(where.feature)
+            if alert is None:
+                unreadable += 1
+                continue
+            alerts.append(alert)
+            distance = _reported_km(where.here, where.distance_km)
+            if alert.identifier:
+                by_message[alert.identifier] = distance
+            if alert.id in distances:
+                distance = _nearer(distances[alert.id], distance)
+            distances[alert.id] = distance
+        self._set_aside(unreadable)
+        self._last_poll["unreadable_records"] = unreadable
+        area = dict(found for found in map(_feature_id, features) if found)
+        return _LocalReply(
+            alerts=alerts,
+            parts=parts,
+            beyond=set(area) - {alert.id for alert in alerts},
+            area=area,
+            distances=distances,
+            by_message=by_message,
+        )
 
     def _set_aside(self, unreadable: int) -> None:
         """Report records that could not be read, once per run of such polls."""
@@ -649,6 +1178,96 @@ class NWSProvider:
                 unreadable,
             )
         self._unreadable = bool(unreadable)
+
+    def _polled(self, stood: str, parts: list[list[str]]) -> None:
+        """Record what this poll asked, for ``local_state``.
+
+        The number of lists and not the number of zones: with the dataset,
+        which is public, a zone count narrows where the request was centred.
+        """
+        self._last_poll = {
+            "position": stood,
+            "zone_lists": len(parts),
+            "unreadable_records": 0,
+        }
+
+    async def _zone_features(
+        self,
+        session: aiohttp.ClientSession,
+        prefix: str,
+        parts: list[list[str]],
+        *,
+        user_agent: str | None = None,
+        follow: bool = True,
+    ) -> list[Any]:
+        """The features for several zone lists, each alert once.
+
+        One request per list, one after another. An alert whose zones fall in
+        two lists comes back in both replies and is kept once, by its ID.
+
+        ``follow`` is whether further pages are asked for. The cancellation
+        lookup passes ``False``, as the lookup by point or zone has always
+        read one page: ``alerts`` gives a link to a next page with every
+        reply that holds anything, and that page was empty each of the six
+        times it was followed (measured 2026-11-24, up to 36 cancellations
+        for 273 zones). A page holds 500.
+        """
+        merged: list[Any] = []
+        seen: set[str] = set()
+        for part in parts:
+            for feature in await self._part_features(
+                session, prefix, part, user_agent=user_agent, follow=follow
+            ):
+                props = feature.get("properties") if isinstance(feature, dict) else None
+                ident = props.get("id") if isinstance(props, dict) else None
+                if isinstance(ident, str) and ident:
+                    if ident in seen:
+                        continue
+                    seen.add(ident)
+                merged.append(feature)
+        return merged
+
+    async def _part_features(
+        self,
+        session: aiohttp.ClientSession,
+        prefix: str,
+        codes: list[str],
+        *,
+        user_agent: str | None = None,
+        follow: bool = True,
+    ) -> list[Any]:
+        """The features for one zone list, asked in halves if it fails as too long."""
+        if not codes:
+            return []
+        url = prefix + ",".join(codes)
+        try:
+            if follow:
+                return await self._features(session, url, user_agent=user_agent)
+            data = await self._fetch_page(session, url, user_agent=user_agent)
+            found = data.get("features")
+            if not isinstance(found, list):
+                raise ProviderError("NWS API returned no list of alerts")
+            return found
+        except _StatusError as err:
+            if err.status != 500 or len(codes) <= _SHORTEST_HALVED:
+                raise
+        _LOGGER.debug(
+            "nws: a request naming %d zones failed with HTTP 500; asking in halves",
+            len(codes),
+        )
+        middle = -(-len(codes) // 2)
+        first = await self._part_features(
+            session, prefix, codes[:middle], user_agent=user_agent, follow=follow
+        )
+        second = await self._part_features(
+            session, prefix, codes[middle:], user_agent=user_agent, follow=follow
+        )
+        # Both halves were answered, so the length was the cause. A halving
+        # inside this one has already set a shorter length; keep that.
+        if middle < self._limit:
+            self._limit = middle
+            self._limit_until = datetime.now(UTC) + _HALVING_REMEMBERED
+        return first + second
 
     async def _features(
         self,
@@ -738,9 +1357,7 @@ class NWSProvider:
                         )
                     continue
                 if resp.status != 200:
-                    # No URL in the message: in GPS and tracker modes it carries
-                    # the coordinates, and the message is kept for diagnostics.
-                    raise ProviderError(f"NWS API returned {resp.status}")
+                    raise _StatusError(resp.status)
                 # Read in pieces and stopped at the ceiling, whatever length
                 # was announced, so the size of a reply is settled before it
                 # is held whole and parsed.
