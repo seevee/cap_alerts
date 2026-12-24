@@ -199,6 +199,7 @@ def test_gdacs_events(alert_factory, event, expected):
         ("GLAZE", "mdi:snowflake-melt"),
         ("SLIPPERINESS", "mdi:snowflake-melt"),
         ("BLACK_ICE", "mdi:snowflake-melt"),
+        ("SNOWDRIFT", "mdi:snowflake"),
         ("uv", "mdi:weather-sunny-alert"),
     ],
 )
