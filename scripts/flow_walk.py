@@ -89,6 +89,11 @@ COMMIT_STEPS = frozenset(
         "reconfigure_meteoalarm_country_only",
         "reconfigure_wmo_country_wide",
         "reconfigure_gdacs_global",
+        # Either answer to the NWS lookup question creates or updates (#316).
+        "nws_lookup_point",
+        "nws_lookup_region",
+        "reconfigure_nws_lookup_point",
+        "reconfigure_nws_lookup_region",
     }
 )
 
@@ -113,15 +118,28 @@ def form(step_id: str, *fields: str, **kw: object) -> Expect:
     return Expect("form", step_id, fields, **kw)  # type: ignore[arg-type]
 
 
+_NWS_MENU = ("nws_zone", "nws_gps_loc", "nws_gps_tracker", "user")
+
 # Each row is (payload to POST, what the response should be). A payload with
 # "next_step_id" picks a menu option; anything else is form input.
 SETUP: dict[str, list[tuple[dict, Expect]]] = {
     "nws": [
         (
             {"next_step_id": "nws"},
-            menu("nws", "nws_zone", "nws_gps_loc", "nws_gps_tracker", "user"),
+            menu("nws", *_NWS_MENU),
         ),
         ({"next_step_id": "nws_zone"}, form("nws_zone", "zone_id")),
+    ],
+    # A second NWS walk: the location form hands to the lookup question
+    # (#316). Submitting the form sends nothing and creates nothing; the
+    # position is checked only once one of the two answers is picked.
+    "nws lookup": [
+        ({"next_step_id": "nws"}, menu("nws", *_NWS_MENU)),
+        ({"next_step_id": "nws_gps_loc"}, form("nws_gps_loc", "gps_loc")),
+        (
+            {"gps_loc": "40.0,-74.0"},
+            menu("nws_lookup", "nws_lookup_point", "nws_lookup_region", "nws"),
+        ),
     ],
     "eccc": [
         (
@@ -208,6 +226,27 @@ SETUP: dict[str, list[tuple[dict, Expect]]] = {
     "twc": [
         ({"next_step_id": "twc"}, menu("twc", "twc_region", "user")),
         ({"next_step_id": "twc_region"}, form("twc_region", "province")),
+    ],
+}
+
+# The same form on an entry of another kind. Which loaded entry the walk
+# finds is the instance's business, so each kind's fields are accepted. An
+# NWS entry located by coordinates has the lookup switch and the distance
+# (#316), a tracker also the two fields about movement, and an entry
+# configured by zone (``OPTIONS_SCHEMA`` above) has none of them.
+_NWS_FIXED = ["local_zones", "radius"]
+_NWS_TRACKER = [*_NWS_FIXED, "hysteresis_pct", "remember_locks"]
+OPTIONS_VARIANTS: dict[str, list[list[str]]] = {
+    "nws": [
+        [
+            "scan_interval",
+            "timeout",
+            *lookup,
+            "exclude_marine",
+            "include_test_messages",
+            "geocode_prefixes",
+        ]
+        for lookup in (_NWS_FIXED, _NWS_TRACKER)
     ],
 }
 
@@ -601,11 +640,8 @@ def main() -> int:
                 continue
             opened.append(("options", res["flow_id"]))
             got = [f["name"] for f in res.get("data_schema") or []]
-            report.check(
-                f"options {provider}",
-                got == expected,
-                "" if got == expected else f"got {got}",
-            )
+            ok = got == expected or got in OPTIONS_VARIANTS.get(provider, [])
+            report.check(f"options {provider}", ok, "" if ok else f"got {got}")
     finally:
         print(f"\n[cleanup] aborting {len(opened)} flow(s)")
         for kind, flow_id in opened:

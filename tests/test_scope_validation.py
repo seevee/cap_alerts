@@ -468,8 +468,15 @@ async def test_the_form_reports_an_unserved_point(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_GPS_LOC: "46.2044,6.1432"}
     )
+    # Nothing has been asked of NWS yet: the point is checked once the
+    # lookup question says it may be sent (#316).
+    assert aioclient_mock.call_count == 0
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "nws_lookup_point"}
+    )
 
     assert result["type"] == "form"
+    assert result["step_id"] == "nws_gps_loc"
     assert result["errors"] == {"base": "point_not_served"}
     assert not hass.config_entries.async_entries(DOMAIN)
 
@@ -492,6 +499,9 @@ async def test_a_validated_point_still_creates_the_entry(
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_GPS_LOC: "40.0,-74.0"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "nws_lookup_point"}
     )
 
     assert result["type"] == "create_entry"
@@ -522,8 +532,12 @@ async def test_reconfigure_reports_an_unserved_point_too(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_GPS_LOC: "46.2044,6.1432"}
     )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "reconfigure_nws_lookup_point"}
+    )
 
     assert result["type"] == "form"
+    assert result["step_id"] == "reconfigure_nws_gps_loc"
     assert result["errors"] == {"base": "point_not_served"}
     # The entry keeps the scope it had.
     assert entry.data[CONF_GPS_LOC] == "40.0,-74.0"

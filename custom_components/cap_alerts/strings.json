@@ -48,6 +48,18 @@
           "tracker_entity": "Tracker Entity"
         }
       },
+      "nws_lookup": {
+        "title": "What to ask the weather service",
+        "menu_options": {
+          "nws_lookup_point": "Ask about this location",
+          "nws_lookup_region": "Ask about the region around it (new)",
+          "nws": "Back to location type"
+        },
+        "menu_option_descriptions": {
+          "nws_lookup_point": "Sends the exact coordinates to the National Weather Service on every check, and they pick the alerts that apply.",
+          "nws_lookup_region": "To enhance your privacy, each check sends the region instead of the exact coordinates, so requests are bigger. Needs the map of weather areas (about 4 MB) on this system. Shows the same alerts."
+        }
+      },
       "eccc": {
         "title": "ECCC Location Type",
         "menu_options": {
@@ -342,6 +354,18 @@
           "tracker_entity": "Tracker Entity"
         }
       },
+      "reconfigure_nws_lookup": {
+        "title": "What to ask the weather service",
+        "menu_options": {
+          "reconfigure_nws_lookup_point": "Ask about this location",
+          "reconfigure_nws_lookup_region": "Ask about the region around it (new)",
+          "reconfigure_nws": "Back to location type"
+        },
+        "menu_option_descriptions": {
+          "reconfigure_nws_lookup_point": "Sends the exact coordinates to the National Weather Service on every check, and they pick the alerts that apply.",
+          "reconfigure_nws_lookup_region": "To enhance your privacy, each check sends the region instead of the exact coordinates, so requests are bigger. Needs the map of weather areas (about 4 MB) on this system. Shows the same alerts."
+        }
+      },
       "reconfigure_eccc": {
         "title": "ECCC Location Type",
         "menu_options": {
@@ -624,7 +648,8 @@
       "unknown_bbk_region": "warnung.bund.de has no district under this Regionalschlüssel. Check the code on the NINA app's region page.",
       "unknown_country_feed": "MeteoAlarm no longer publishes a feed for this country. Pick another, or report it so the country list can be updated.",
       "unknown_wmo_source": "The WMO registry has no source under this ID, and the mirror does not serve one either. Pick one from the list, or check the ID against severeweather.wmo.int.",
-      "unknown_zone": "No such NWS zone. The format is right, but the National Weather Service does not publish a zone with that ID — check it at weather.gov/zones."
+      "unknown_zone": "No such NWS zone. The format is right, but the National Weather Service does not publish a zone with that ID — check it at weather.gov/zones.",
+      "zone_data_unavailable": "The map of weather areas isn't on this system or couldn't be read. Nothing was sent or saved."
     },
     "abort": {
       "already_configured": "This location is already set up. Reconfigure the existing entry instead of adding a second one for the same scope.",
@@ -645,7 +670,11 @@
           "include_test_messages": "Include test messages",
           "gdacs_event_types": "Event types",
           "alert_level": "Minimum alert level",
-          "geocode_prefixes": "Area codes (prefix match)"
+          "geocode_prefixes": "Area codes (prefix match)",
+          "local_zones": "Ask about the region, not the exact location",
+          "radius": "Nearby alerts: distance",
+          "hysteresis_pct": "Movement before the region is worked out again",
+          "remember_locks": "Remember the region used at each place"
         },
         "data_description": {
           "scan_interval": "How often to check for new alerts (60–3600). ECCC: applies only when real-time streaming is off.",
@@ -657,13 +686,30 @@
           "include_test_messages": "Keep alerts the source marks as Test or Exercise. They are dropped by default, since CAP says a test is to be disregarded by every recipient. Turn this on to run an automation end to end against a scheduled drill. Drafts and system messages are always dropped. Not shown for GDACS and GeoSphere, which publish no test messages. Tasmania (TasALERT) is always kept in full, since it marks real smoke alerts as Test.",
           "gdacs_event_types": "Which GDACS hazards to track. Filtering happens before any alert is fetched, so narrowing this also cuts the fetch cost. Leave every type selected (the default) to track them all, including hazards GDACS adds later. GDACS only.",
           "alert_level": "GDACS: lowest alert level to fetch, Green (all), Orange, or Red, on GDACS's own impact scale; it decides which events are fetched, not how they are shown. Raise it to cut the volume of green earthquakes. Australia: lowest Australian Warning System tier to keep, All, Advice, Watch and Act or Emergency Warning; All also keeps the informational tiers below the ladder (planned burns, incidents with no warning). A warning with no tier at all, such as a WA hazmat warning, ranks by its own severity. GDACS and Australia only.",
-          "geocode_prefixes": "Optional. Comma-separated area-code prefixes (e.g. 13,37). Keeps only alerts whose area codes start with one of them, on top of the location filter chosen at setup. Codes are hierarchical, so a shorter prefix covers a wider area (13 = Hebei, 1307 = Zhangjiakou). Matched against every code scheme the source publishes. Code lengths vary within a scheme, so pasting a full code may match nothing — prefer the leading digits. Leave empty to disable."
+          "geocode_prefixes": "Optional. Comma-separated area-code prefixes (e.g. 13,37). Keeps only alerts whose area codes start with one of them, on top of the location filter chosen at setup. Codes are hierarchical, so a shorter prefix covers a wider area (13 = Hebei, 1307 = Zhangjiakou). Matched against every code scheme the source publishes. Code lengths vary within a scheme, so pasting a full code may match nothing — prefer the leading digits. Leave empty to disable.",
+          "local_zones": "Off: each check sends your exact coordinates. On: it sends the weather areas around a nearby point, and this system picks the alerts that apply. Needs the map of weather areas (about 4 MB).",
+          "radius": "Region lookup only. 0 shows the alerts at your location. A distance adds alerts that far away, each with how far. Up to 400 km (249 mi).",
+          "hysteresis_pct": "How far the tracker may move, as a percentage of the distance above, before a new region is worked out. Never less than 50 km (31 mi). Doesn't change your alerts.",
+          "remember_locks": "On: a place you return to is asked about through the same region, so repeat visits reveal nothing new. Off: only regions in use are kept."
+        }
+      },
+      "nws_wide_radius": {
+        "title": "A wide distance",
+        "description": "You set {radius}. Above {usual}, each check asks about many more weather areas, up to 11 requests where one is usual.",
+        "menu_options": {
+          "nws_wide_radius_keep": "Use this distance",
+          "init": "Go back and change it"
         }
       }
     },
     "error": {
       "authority_feed_unavailable": "No feed for this source could be fetched right now. SWIC has retired its mirror for nearly every source, so the weather service's own feed is the one that has to answer. Try again later, or keep the current feed source.",
-      "invalid_geocode_prefix": "Invalid area code prefix. Use a comma-separated list of codes made up of letters, digits, and : _ . - (max 32 characters each)."
+      "invalid_geocode_prefix": "Invalid area code prefix. Use a comma-separated list of codes made up of letters, digits, and : _ . - (max 32 characters each).",
+      "invalid_gps": "Invalid GPS coordinates. Enter as latitude,longitude.",
+      "invalid_radius": "The distance must be zero or a positive number.",
+      "point_not_served": "The National Weather Service does not serve this point. NWS covers the United States, its territories, and nearby coastal waters — check the coordinates, or use a different provider for this location.",
+      "radius_too_wide": "The distance can be at most 400 km (249 mi).",
+      "zone_data_unavailable": "The map of weather areas is not on this system, or could not be used, so the region cannot be asked about. Nothing was changed."
     }
   },
   "entity": {

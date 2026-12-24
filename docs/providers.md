@@ -30,6 +30,10 @@ says what its values mean.
 | Event types | GDACS | all |
 | Minimum alert level | GDACS, AU | GDACS `Orange`, AU `All` |
 | Exclude marine alerts | NWS, ECCC | off |
+| Ask about the region | NWS, by GPS or tracker | off |
+| Nearby alerts: distance | NWS, by GPS or tracker | 0 |
+| Movement before a new region | NWS, by tracker | 50 % |
+| Remember the region of each place | NWS, by tracker | on |
 | Include test messages | All but GDACS and GeoSphere | off |
 | Area codes (prefix match) | All but GDACS, BBK, AU and TWC | none |
 
@@ -57,6 +61,46 @@ affected area contains the point.
 
 U.S. National Weather Service. Locate by zone ID (`ILZ014`, comma-separated
 allowed), GPS or tracker. English only.
+
+**What it asks NWS.** An entry located by GPS or a tracker is asked one more
+question at setup, and again when it is reconfigured: what Home Assistant
+should ask the National Weather Service.
+
+- *Ask about this location* sends the exact coordinates on every check, and
+  NWS picks the alerts that apply. This is what the integration has always
+  done, and setup checks the point with NWS before it creates the entry.
+- *Ask about the region around it* sends a list of weather zones instead,
+  the zones around a point some distance from yours, and Home Assistant works
+  out which of the alerts in the reply apply to you. Setup checks the position
+  against the map on your system and sends nothing. The alerts are the same.
+
+The region lookup needs NWS's map of weather zones on the system, about 4 MB,
+as `.storage/cap_alerts.nws_zones.jsonl.gz`. The file is an asset of the
+[`v0.9.0-alpha.3`](https://github.com/seevee/cap_alerts/releases/tag/v0.9.0-alpha.3)
+release. Without it the form refuses the region lookup and changes nothing:
+the integration never falls back to sending the position.
+
+The point the region is drawn around is 24 to 56 km from yours at the default
+distance, in a direction chosen once and kept, so repeated checks say nothing
+more. That hides where you are now and where a tracker rests. It does not hide
+the line of a long journey: a tracker that crosses several regions shows the
+route it took, region by region.
+
+The same choice is in the options as a switch, with three settings beside it:
+
+- **Nearby alerts: distance.** At 0, the default, the entry holds the alerts
+  that apply at its position. Set a distance and it also holds the alerts
+  that far away, each with a `distance_km` attribute, and two more count
+  sensors appear: nearby alerts, and all alerts within the distance. Shown in
+  miles on an instance set to them. Above 200 km the form asks you to
+  confirm, because a check then asks about many more zones (at 400 km, the
+  most it takes, 1 to 11 requests where it is usually one).
+- **Movement before a new region** (trackers). How far the tracker may move,
+  as a percentage of the distance, before the region is worked out again.
+  Never less than 50 km. It does not change which alerts you get.
+- **Remember the region of each place** (trackers). A place visited again is
+  asked about through the same region as before. The record is one file for
+  the installation, shared by every entry that asks about a region.
 
 **How alerts end.** NWS never lists a cancellation among its active alerts,
 so the provider fetches cancellations separately, and a cancelled alert ends

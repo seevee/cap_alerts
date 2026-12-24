@@ -42,6 +42,7 @@ from . import ProviderError
 from .gps import parse_gps
 from .nws import LocalZones, NWSProvider
 from .nws_lock_data import async_get_lock_data
+from .nws_matching import matching_zones, nearby_zones
 from .nws_offset import LockStore
 from .nws_zone_data import ZoneDataUnavailableError, async_get_zone_data
 from .nws_zones import ZoneSet
@@ -80,6 +81,60 @@ def _radius_km(options: Mapping[str, Any]) -> float:
     # The comparison is false for NaN. No two places are farther apart than
     # the ceiling, which is the provider's as well.
     return min(float(value), 20_000.0) if value >= 0.0 else DEFAULT_RADIUS_KM
+
+
+# Who holds the zone dataset while a form checks a scope against it.
+_FORM_HOLDER = "form"
+
+
+async def async_local_scope_error(
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    options: Mapping[str, Any] | None = None,
+) -> str | None:
+    """Whether a scope can run in local mode, checked here and never with NWS.
+
+    The form's twin of ``NWSProvider.async_validate_config``, for the entry
+    that is about to ask by zone list: asking NWS whether it serves a point
+    would send the point. Returns a ``strings.json`` error key or ``None``.
+
+    ``zone_data_unavailable`` when the dataset is not on this system or
+    cannot be used: local mode never falls back to asking by point, so an
+    entry made without it would fail every poll. For a fixed position,
+    ``point_not_served`` when the position is in no zone and none is within
+    the entry's radius, so the entry could never have an alert. That is what
+    NWS answers for a position typed with a sign missing. A tracker has no
+    position to check yet.
+
+    The dataset is read as the entry will read it and let go of again, so a
+    form leaves nothing in memory.
+    """
+    zone_data = async_get_zone_data(hass)
+    try:
+        zones = await zone_data.async_acquire(_FORM_HOLDER)
+        gps = data.get(CONF_GPS_LOC)
+        if not gps:
+            return None
+        position = parse_gps(str(gps))
+        if position is None:
+            return "invalid_gps"
+        lat, lon = position
+        reach = _radius_km(options or {})
+
+        def served() -> bool:
+            # At radius 0 nothing is nearby: the position has to be in a
+            # zone, within the tolerance placing an alert allows it.
+            return bool(matching_zones(zones, lat, lon)) or bool(
+                nearby_zones(zones, lat, lon, reach)
+            )
+
+        return None if await hass.async_add_executor_job(served) else "point_not_served"
+    except ZoneDataUnavailableError:
+        return "zone_data_unavailable"
+    except ValueError:
+        return "invalid_gps"
+    finally:
+        zone_data.release(_FORM_HOLDER)
 
 
 @callback
