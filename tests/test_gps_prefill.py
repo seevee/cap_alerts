@@ -212,6 +212,7 @@ async def test_a_prefilled_value_submits_unchanged(hass, enable_custom_integrati
     """The whole point: press Submit and get a working entry."""
     result = await _menu(hass, "nws", "nws_gps_loc")
     result = await _submit(hass, result, {CONF_GPS_LOC: _default(result)})
+    result = await _submit(hass, result, {"next_step_id": "nws_lookup_point"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "nws", CONF_GPS_LOC: _HOME}
     assert result["title"] == f"CAP Alerts NWS ({_HOME})"

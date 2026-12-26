@@ -13,7 +13,12 @@ from collections.abc import Mapping
 from typing import Any
 
 import aiohttp
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -102,6 +107,23 @@ def compute_scope_key(data: Mapping[str, Any]) -> str:
     if len(parts) == 1:
         parts.append("global")
     return ":".join(parts)
+
+
+class PendingOptionsFlow(OptionsFlow):
+    """An options flow that can hold a submission while a further step asks.
+
+    The shared ``init`` step validates and tidies what the form gave it. When
+    a provider's ``prepare_options`` names a step to show before saving, the
+    options wait here, and that step, which the provider's own mixin defines,
+    saves them with ``_async_save_pending`` or sends the user back to ``init``.
+    """
+
+    _pending_options: dict[str, Any] | None = None
+
+    def _async_save_pending(self) -> ConfigFlowResult:
+        """Save the options a further step was asked about."""
+        pending, self._pending_options = self._pending_options, None
+        return self.async_create_entry(title="", data=pending or {})
 
 
 class ScopedEntryFlowMixin(ConfigFlow):

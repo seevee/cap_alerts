@@ -153,6 +153,11 @@ async def test_nws_zone_rejects_malformed_ids(
 async def test_nws_gps_creates_an_entry(hass, enable_custom_integrations):
     result = await _menu(hass, "nws", "nws_gps_loc")
     result = await _submit(hass, result, {CONF_GPS_LOC: "39.96 , -82.99"})
+    # The lookup question comes next (#316); asking about the position is
+    # what an NWS entry has always done.
+    assert result["type"] == "menu"
+    assert result["step_id"] == "nws_lookup"
+    result = await _submit(hass, result, {"next_step_id": "nws_lookup_point"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "nws", CONF_GPS_LOC: "39.96,-82.99"}
     assert result["title"] == "CAP Alerts NWS (39.96,-82.99)"
@@ -188,6 +193,8 @@ async def test_nws_tracker_creates_an_entry(hass, enable_custom_integrations):
     assert key.default is vol.UNDEFINED
 
     result = await _submit(hass, result, {CONF_TRACKER_ENTITY: _TRACKER})
+    assert result["step_id"] == "nws_lookup"
+    result = await _submit(hass, result, {"next_step_id": "nws_lookup_point"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "nws", CONF_TRACKER_ENTITY: _TRACKER}
     # Title takes the object id, not the full entity id.

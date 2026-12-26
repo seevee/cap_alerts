@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -51,7 +52,7 @@ def _state_schema(default: str | None = None) -> vol.Schema:
     return vol.Schema({key: _state_selector()})
 
 
-def options_schema(entry: ConfigEntry) -> OptionsSchema:
+def options_schema(hass: HomeAssistant, entry: ConfigEntry) -> OptionsSchema:
     """AU-specific option fields: the minimum Australian Warning System tier.
 
     ``All`` (the default) keeps everything the feed publishes, including the
