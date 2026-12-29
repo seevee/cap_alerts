@@ -196,6 +196,7 @@ class CAPAlertsOptionsFlowHandler(nws.NWSOptionsFlowMixin, OptionsFlow):
                     step := preparer(self.hass, self.config_entry, data)
                 ):
                     self._pending_options = data
+                    self._pending_input = user_input
                     result: ConfigFlowResult = await getattr(
                         self, f"async_step_{step}"
                     )()
@@ -262,8 +263,16 @@ class CAPAlertsOptionsFlowHandler(nws.NWSOptionsFlowMixin, OptionsFlow):
             )
             schema[vol.Optional(CONF_GEOCODE_PREFIXES, default=prefix_default)] = str
 
+        data_schema = vol.Schema(schema)
+        # Back from a provider's further step: the form shows what was
+        # submitted, every field of it, so one answer can be changed without
+        # the rest being entered again.
+        if user_input is None and self._pending_input is not None:
+            entered, self._pending_input = self._pending_input, None
+            self._pending_options = None
+            data_schema = self.add_suggested_values_to_schema(data_schema, entered)
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(schema),
+            data_schema=data_schema,
             errors=errors,
         )

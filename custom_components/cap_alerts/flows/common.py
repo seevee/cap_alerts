@@ -116,9 +116,12 @@ class PendingOptionsFlow(OptionsFlow):
     a provider's ``prepare_options`` names a step to show before saving, the
     options wait here, and that step, which the provider's own mixin defines,
     saves them with ``_async_save_pending`` or sends the user back to ``init``.
+    The form as it was submitted waits here too, so that going back shows
+    what the user entered and not what is stored.
     """
 
     _pending_options: dict[str, Any] | None = None
+    _pending_input: dict[str, Any] | None = None
 
     def _async_save_pending(self) -> ConfigFlowResult:
         """Save the options a further step was asked about."""

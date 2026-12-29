@@ -14,6 +14,8 @@ from 36 N, 80 W, with the position of ``_HOME`` inside it.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -499,6 +501,53 @@ async def test_going_back_from_a_wide_distance_saves_nothing(
     assert result["type"] == "form"
     assert result["step_id"] == "init"
     assert entry.options == {CONF_LOCAL_ZONES: True}
+
+
+@pytest.mark.asyncio
+async def test_going_back_from_a_wide_distance_shows_what_was_entered(
+    hass, enable_custom_integrations, dataset
+):
+    """Every field of the submission, not only the distance (#527 review)."""
+    entry = _entry(hass, {CONF_GPS_LOC: _HERE}, local_zones=True)
+    result = await _save(hass, entry, local_zones=True, radius=250, scan_interval=900)
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "init"}
+    )
+
+    suggested = {
+        str(key): (key.description or {}).get("suggested_value")
+        for key in result["data_schema"].schema
+    }
+    assert suggested[CONF_RADIUS] == 250
+    assert suggested["scan_interval"] == 900
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={**_SHARED, "local_zones": True, "radius": 150}
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_RADIUS_KM] == 150.0
+
+
+@pytest.mark.asyncio
+async def test_the_widest_distance_the_form_names_in_miles_is_accepted(
+    hass, enable_custom_integrations, dataset
+):
+    """249 mi is 400.7 km, past the ceiling the text gave it as (#527 review)."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    entry = _entry(hass, {CONF_GPS_LOC: _HERE}, local_zones=True)
+
+    assert (
+        await nws_flow.async_validate_options(hass, entry, {CONF_RADIUS: 248}) is None
+    )
+    assert (
+        await nws_flow.async_validate_options(hass, entry, {CONF_RADIUS: 249})
+        == "radius_too_wide"
+    )
+    strings = json.loads(
+        (Path(nws_flow.__file__).parents[1] / "strings.json").read_text()
+    )
+    assert "(248 mi)" in strings["options"]["error"]["radius_too_wide"]
 
 
 @pytest.mark.asyncio

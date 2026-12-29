@@ -274,9 +274,13 @@ paste into a public issue.
 2. Uninstall via HACS, or delete `custom_components/cap_alerts/`.
 3. Restart Home Assistant.
 
-The only file the integration writes is `.storage/cap_alerts.<entry_id>`, the
-per-entry restart record (lifecycle fields, no alert text), and deleting the
-entry removes it. Recorder history for past alert entities ages out under your
+The integration writes one file per entry, `.storage/cap_alerts.<entry_id>`,
+the restart record (lifecycle fields, no alert text), and deleting the entry
+removes it. An NWS entry that asks about the region uses two more, shared by
+all such entries: `.storage/cap_alerts.nws_zones.jsonl.gz`, the map of weather
+areas, removed with the last of those entries, and
+`.storage/cap_alerts.nws_locks`, kept for 90 days after the last of them is
+removed and deleted at the next start after that. Recorder history for past alert entities ages out under your
 `recorder` purge policy.
 
 ## Documentation

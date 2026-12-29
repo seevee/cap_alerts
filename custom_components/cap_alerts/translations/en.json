@@ -688,7 +688,7 @@
           "alert_level": "GDACS: lowest alert level to fetch, Green (all), Orange, or Red, on GDACS's own impact scale; it decides which events are fetched, not how they are shown. Raise it to cut the volume of green earthquakes. Australia: lowest Australian Warning System tier to keep, All, Advice, Watch and Act or Emergency Warning; All also keeps the informational tiers below the ladder (planned burns, incidents with no warning). A warning with no tier at all, such as a WA hazmat warning, ranks by its own severity. GDACS and Australia only.",
           "geocode_prefixes": "Optional. Comma-separated area-code prefixes (e.g. 13,37). Keeps only alerts whose area codes start with one of them, on top of the location filter chosen at setup. Codes are hierarchical, so a shorter prefix covers a wider area (13 = Hebei, 1307 = Zhangjiakou). Matched against every code scheme the source publishes. Code lengths vary within a scheme, so pasting a full code may match nothing — prefer the leading digits. Leave empty to disable.",
           "local_zones": "Off: each check sends your exact coordinates. On: it sends the weather areas around a nearby point, and this system picks the alerts that apply. Needs the map of weather areas (about 4 MB).",
-          "radius": "Region lookup only. 0 shows the alerts at your location. A distance adds alerts that far away, each with how far. Up to 400 km (249 mi).",
+          "radius": "Region lookup only. 0 shows the alerts at your location. A distance adds alerts that far away, each with how far. Up to 400 km (248 mi).",
           "hysteresis_pct": "How far the tracker may move, as a percentage of the distance above, before a new region is worked out. Never less than 50 km (31 mi). Doesn't change your alerts.",
           "remember_locks": "On: a place you return to is asked about through the same region, so repeat visits reveal nothing new. Off: only regions in use are kept."
         }
@@ -708,7 +708,7 @@
       "invalid_gps": "Invalid GPS coordinates. Enter as latitude,longitude.",
       "invalid_radius": "The distance must be zero or a positive number.",
       "point_not_served": "The National Weather Service does not serve this point. NWS covers the United States, its territories, and nearby coastal waters — check the coordinates, or use a different provider for this location.",
-      "radius_too_wide": "The distance can be at most 400 km (249 mi).",
+      "radius_too_wide": "The distance can be at most 400 km (248 mi).",
       "zone_data_unavailable": "The map of weather areas is not on this system, or could not be used, so the region cannot be asked about. Nothing was changed."
     }
   },
