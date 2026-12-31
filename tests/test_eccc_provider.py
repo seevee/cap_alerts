@@ -1835,6 +1835,85 @@ async def test_cache_inflight_dict_does_not_grow_unbounded():
     assert len(cache._inflight) == 0
 
 
+# fetch(): the body, or which kind of miss it was (#530)
+
+_DOC = "http://test/doc.cap"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        ("body", ("body", False)),
+        ((404, ""), (None, False)),
+        ((410, ""), (None, False)),
+        ((403, ""), (None, True)),
+        ((503, ""), (None, True)),
+        ((200, _LATIN1), (None, True)),
+        (lambda: aiohttp.ClientConnectionError("refused"), (None, True)),
+        (lambda: aiohttp.ServerTimeoutError(), (None, True)),
+    ],
+    ids=["200", "404", "410", "403", "503", "undecodable", "refused", "timeout"],
+)
+async def test_fetch_says_which_kind_of_miss(response: Any, expected: tuple):
+    """A 404 or 410 is the host's answer about the document. Anything else
+    that ends without a body is a failure to read it."""
+    fetched = await CAPContentCache().fetch(StubSession({_DOC: response}), _DOC)
+    assert fetched == expected
+
+
+@pytest.mark.asyncio
+async def test_fetch_hit_is_not_a_failure():
+    session = StubSession({_DOC: ["body", (503, "")]})
+    cache = CAPContentCache()
+    await cache.fetch(session, _DOC)
+    assert await cache.fetch(session, _DOC) == ("body", False)
+    assert session.requested == [_DOC]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "body"), [(503, "live"), (404, None)])
+async def test_fetch_revalidation_miss_is_never_a_failure(
+    status: int, body: str | None
+):
+    """A 503 serves the cached body and a 404 is the host's answer."""
+    session = StubSession({_DOC: ["live", (status, "")]})
+    cache = CAPContentCache()
+    await cache.fetch(session, _DOC)
+    assert await cache.fetch(session, _DOC, revalidate=True) == (body, False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "failed"), [(503, True), (404, False)])
+async def test_fetch_coalesced_waiter_gets_the_owners_outcome(
+    status: int, failed: bool
+):
+    cache = CAPContentCache()
+    session = _GatedSession(status)
+    owner = asyncio.create_task(cache.fetch(session, _DOC))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    waiter = asyncio.create_task(cache.fetch(session, _DOC))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    session.gate.set_result(None)
+    assert await asyncio.gather(owner, waiter) == [(None, failed)] * 2
+    assert session.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_owner_cancelled_is_a_failure_for_its_waiters():
+    """The waiter was told nothing about the document, so it must not read
+    the miss as the host saying the document is gone."""
+    cache = CAPContentCache()
+    session = _GatedSession(200)
+    owner = asyncio.create_task(cache.fetch(session, _DOC))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    waiter = asyncio.create_task(cache.fetch(session, _DOC))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    owner.cancel()
+    assert await waiter == (None, True)
+    assert cache._inflight == {}
+
+
 # ---------------------------------------------------------------------------
 # build_alerts_from_cap_docs — shared doc→alert builder (streaming + backfill)
 # ---------------------------------------------------------------------------

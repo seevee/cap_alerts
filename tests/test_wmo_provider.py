@@ -407,6 +407,94 @@ async def test_cap_fetch_failure_graceful():
     assert alerts[0].event == "Severe Thunderstorm Warning"
 
 
+# No listed document could be read (#530)
+
+
+async def _fetch_mx(session: StubSession, cache: Any = None) -> list[Any]:
+    return await WMOProvider().async_fetch(
+        session,
+        {CONF_SOURCE_ID: "mx-smn-es"},
+        {},
+        cap_content_cache=cache if cache is not None else CAPContentCache(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_every_cap_fetch_failing_fails_the_poll():
+    """PAGASA, 2026-12-29: the index read fine and all 94 documents failed on
+    the document host's certificate. The poll succeeded with zero alerts,
+    which reads as an all-clear."""
+    session = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: _connection_refused,
+            _CAP_URL_2: (503, ""),
+        }
+    )
+    with pytest.raises(
+        ProviderError,
+        match=r"WMO mx-smn-es: no listed CAP document could be read, "
+        r"2 of 2 fetches failed",
+    ):
+        await _fetch_mx(session)
+
+
+@pytest.mark.asyncio
+async def test_every_cap_document_gone_is_an_empty_poll():
+    """A 404 is the host's answer: the index lists what it no longer serves."""
+    session = StubSession({_RSS_URL: _fixture("wmo_rss.xml")})
+    assert await _fetch_mx(session) == []
+
+
+@pytest.mark.asyncio
+async def test_one_failed_fetch_beside_gone_documents_fails_the_poll():
+    """The one that failed may be the live warning, and nothing else was read."""
+    session = StubSession(
+        {_RSS_URL: _fixture("wmo_rss.xml"), _CAP_URL_1: _connection_refused}
+    )
+    with pytest.raises(ProviderError, match="1 of 2 fetches failed"):
+        await _fetch_mx(session)
+
+
+@pytest.mark.asyncio
+async def test_one_body_read_beside_a_failed_fetch_is_still_a_poll():
+    """The mixed case stays as #371 left it: the failure costs that alert."""
+    session = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: _fixture("wmo_cap_1.xml"),
+            _CAP_URL_2: _connection_refused,
+        }
+    )
+    assert [a.identifier for a in await _fetch_mx(session)] == [_ID_1]
+
+
+@pytest.mark.asyncio
+async def test_cached_bodies_carry_a_poll_whose_fetches_would_fail():
+    """An entry that already holds its alerts never asks again, so the host
+    going bad under it changes nothing."""
+    cache = CAPContentCache()
+    good = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: _fixture("wmo_cap_1.xml"),
+            _CAP_URL_2: _fixture("wmo_cap_2.xml"),
+        }
+    )
+    first = await _fetch_mx(good, cache)
+    bad = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: _connection_refused,
+            _CAP_URL_2: _connection_refused,
+        }
+    )
+    second = await _fetch_mx(bad, cache)
+    assert first
+    assert [a.id for a in second] == [a.id for a in first]
+    assert bad.requested.count(_CAP_URL_1) == 0
+
+
 @pytest.mark.asyncio
 async def test_revision_chain_resolution():
     """CAP 2 references CAP 1's identifier → only the leaf (CAP 2) survives."""
