@@ -64,7 +64,7 @@ from .cap import (
     select_alt_info,
     select_info,
 )
-from .cap_content_cache import CAPContentCache
+from .cap_content_cache import CAPContentCache, Fetched
 from .geometry import geometry_from_shapes, points_from_circles
 from .gps import alert_polygons, parse_gps, point_in_polygon
 from .revalidate import FeedStatusError, FeedValidators, fetch_feed_text
@@ -917,6 +917,13 @@ class WMOProvider:
         not warned about: after ``WMO_MIRROR_GONE_STREAK`` of them the mirror
         is skipped and probed once per ``WMO_HEAVY_INDEX_INTERVAL`` until it
         answers again (issue #333).
+
+        A CAP document that cannot be fetched costs that one alert, not the
+        poll (#371), until it is all of them: when the feeds list documents
+        and none could be read, fresh or cached, with at least one fetch
+        failing, ``ProviderError`` is raised, since zero alerts would read as
+        an all-clear from a source nobody heard from (#530). A ``404`` or
+        ``410`` is the host's answer and is not such a failure.
         """
         source_id = (config.get(CONF_SOURCE_ID) or "").strip()
         if not source_id:
@@ -998,13 +1005,25 @@ class WMOProvider:
         )
         semaphore = asyncio.Semaphore(5)
 
-        async def _fetch_one(cap_url: str) -> str | None:
+        async def _fetch_one(cap_url: str) -> Fetched:
             async with semaphore:
-                return await cache.get_or_fetch(session, cap_url, user_agent=user_agent)
+                return await cache.fetch(session, cap_url, user_agent=user_agent)
 
-        bodies: list[str | None] = await asyncio.gather(
+        fetched: list[Fetched] = await asyncio.gather(
             *[_fetch_one(cap_url) for cap_url in cap_urls]
         )
+
+        # Nothing read and at least one fetch that failed: there is no answer
+        # to report, and [] would be an all-clear (#530). One body, fresh or
+        # cached, is enough to carry on, and so is a list the host answered
+        # in full with 404s. Most of a list failing beside a few bodies is
+        # left alone until it shows up in a log.
+        failed = sum(1 for item in fetched if item.failed)
+        if failed and all(item.body is None for item in fetched):
+            raise ProviderError(
+                f"WMO {source_id}: no listed CAP document could be read, "
+                f"{failed} of {len(fetched)} fetches failed"
+            )
 
         # (d) Parse CAP XML in the executor (CPU-bound). Drop CAP fetch
         # failures gracefully — a missing body means that one alert is skipped.
@@ -1015,7 +1034,7 @@ class WMOProvider:
         include_tests = wants_test_messages(options)
         parsed: list[tuple[str, CAPDoc]] = []
         seen_identifiers: set[str] = set()
-        for cap_url, body in zip(cap_urls, bodies):
+        for cap_url, (body, _) in zip(cap_urls, fetched):
             if body is None:
                 # The cache already warned, once per URL; this line only ties
                 # the miss to the source for anyone reading at debug.

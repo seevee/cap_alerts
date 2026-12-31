@@ -7,6 +7,7 @@ import logging
 import sys
 from collections import OrderedDict
 from collections.abc import Mapping
+from typing import NamedTuple
 
 import aiohttp
 
@@ -69,6 +70,22 @@ class Redirected(Exception):
         self.location = location
 
 
+class Fetched(NamedTuple):
+    """What ``CAPContentCache.fetch`` came back with: the body, or why not.
+
+    With no body, ``failed`` separates the two things that can mean. False:
+    the host answered that it does not serve the document (``404``, ``410``),
+    which is an answer about that one alert. True: nobody answered about the
+    document at all (a network or TLS error, a timeout, any other status, a
+    body that would not decode), which says nothing about the alert behind
+    it. A caller that reads no body from a whole index can then tell an empty
+    source from one it could not read (#530). Always False beside a body.
+    """
+
+    body: str | None
+    failed: bool
+
+
 class CAPContentCache:
     """LRU cache for CAP XML bodies with Future-based in-flight coalescing.
 
@@ -97,7 +114,7 @@ class CAPContentCache:
         # stored the body; evicted with it. Empty when the host sent none.
         self._validators: dict[str, dict[str, str]] = {}
         self._total_bytes = 0
-        self._inflight: dict[str, asyncio.Future[str | None]] = {}
+        self._inflight: dict[str, asyncio.Future[Fetched]] = {}
         # URLs whose last fetch failed and has been warned about, oldest first.
         self._warned: OrderedDict[str, None] = OrderedDict()
 
@@ -165,6 +182,29 @@ class CAPContentCache:
         follow_redirects: bool = True,
         revalidate: bool = False,
     ) -> str | None:
+        """The body ``fetch`` returns, for a caller that has no use for why
+        one is missing. Same arguments, same ``Redirected``.
+        """
+        fetched = await self.fetch(
+            session,
+            url,
+            user_agent=user_agent,
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+            revalidate=revalidate,
+        )
+        return fetched.body
+
+    async def fetch(
+        self,
+        session: aiohttp.ClientSession,
+        url: str,
+        *,
+        user_agent: str | None = None,
+        timeout: float = DEFAULT_FETCH_TIMEOUT,
+        follow_redirects: bool = True,
+        revalidate: bool = False,
+    ) -> Fetched:
         """Return cached body for URL, fetching on miss.
 
         ``timeout`` bounds one HTTP request in seconds; a cache hit or an
@@ -186,14 +226,15 @@ class CAPContentCache:
         served: for a source whose alerts end on absence, a dropped request
         would otherwise end a live warning.
 
-        Returns None on HTTP error, network error, or timeout. Logs a
-        warning the first time a URL fails and at debug on later failures,
-        until a fetch of it succeeds (``_warn_once``).
+        The body is None on HTTP error, network error, or timeout, and
+        ``Fetched.failed`` says which kind of miss it was. Logs a warning the
+        first time a URL fails and at debug on later failures, until a fetch
+        of it succeeds (``_warn_once``).
         """
         cached = self._cache.get(url)
         if cached is not None and not revalidate:
             self._cache.move_to_end(url)
-            return cached
+            return Fetched(cached, False)
 
         if url in self._inflight:
             # Shielded: a waiter cancelled here (an unload, or its own timeout)
@@ -201,10 +242,14 @@ class CAPContentCache:
             return await asyncio.shield(self._inflight[url])
 
         loop = asyncio.get_running_loop()
-        fut: asyncio.Future[str | None] = loop.create_future()
+        fut: asyncio.Future[Fetched] = loop.create_future()
         self._inflight[url] = fut
 
         result: str | None = None
+        # Only a 404 or 410 sets this. Everything else that ends without a
+        # body is a failure, the owner being cancelled included: its waiters
+        # were told nothing about the document either.
+        gone = False
         try:
             headers: dict[str, str] = {}
             if user_agent:
@@ -236,6 +281,7 @@ class CAPContentCache:
                     result = cached
                 else:
                     self._evict(url)
+                    gone = resp.status in (404, 410)
                     self._warn_once(url, "CAP fetch HTTP %s for %s", resp.status, url)
         except Redirected as exc:
             self._evict(url)
@@ -259,8 +305,9 @@ class CAPContentCache:
             else:
                 self._warn_once(url, "CAP fetch failed for %s: %s", url, exc)
         finally:
+            fetched = Fetched(result, result is None and not gone)
             if not fut.done():
-                fut.set_result(result)
+                fut.set_result(fetched)
             self._inflight.pop(url, None)
 
-        return result
+        return fetched
