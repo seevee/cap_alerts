@@ -273,14 +273,26 @@ def _tracker_schema(default: str | None = None) -> vol.Schema:
     )
 
 
-def _compute_device_title(data: dict[str, Any]) -> str:
-    """Derive entry title from config data."""
+# What an entry by coordinates is named for, in place of the coordinates.
+_GPS_TITLE = "location"
+
+
+def _compute_device_title(data: Mapping[str, Any], *, coordinates: bool = False) -> str:
+    """Derive entry title from config data.
+
+    An entry located by coordinates is not named for them. Home Assistant
+    prints an entry's title in its own log whenever setup has to be tried
+    again, a repair names its entry by it, and both are things people copy
+    into a bug report. ``coordinates=True`` gives the title such an entry had
+    before, for ``retitle_gps_entry`` to recognise one that still has it.
+    """
     provider = data[CONF_PROVIDER].upper()
+    gps = str(data.get(CONF_GPS_LOC)) if coordinates else _GPS_TITLE
     if data[CONF_PROVIDER] == "wmo":
         source_id = data.get(CONF_SOURCE_ID, "unknown")
         source_name = WMO_SOURCE_NAMES.get(source_id, source_id)
         if CONF_GPS_LOC in data:
-            location = f"{source_name} ({data[CONF_GPS_LOC]})"
+            location = f"{source_name} ({gps})"
         elif CONF_TRACKER_ENTITY in data:
             location = f"{source_name} ({data[CONF_TRACKER_ENTITY].split('.')[-1]})"
         else:
@@ -292,7 +304,7 @@ def _compute_device_title(data: dict[str, Any]) -> str:
         if CONF_TRACKER_ENTITY in data:
             location = data[CONF_TRACKER_ENTITY].split(".")[-1]
         else:
-            location = data.get(CONF_GPS_LOC, "Global")
+            location = gps if CONF_GPS_LOC in data else "Global"
     elif CONF_COUNTRY_ENTITY in data:
         # MeteoAlarm fully-mobile mode: country follows a source entity, so
         # there is no static location — surface the tracker name as "auto".
@@ -300,7 +312,7 @@ def _compute_device_title(data: dict[str, Any]) -> str:
     elif CONF_ZONE_ID in data:
         location = data[CONF_ZONE_ID]
     elif CONF_GPS_LOC in data:
-        location = data[CONF_GPS_LOC]
+        location = gps
     elif CONF_TRACKER_ENTITY in data:
         location = data[CONF_TRACKER_ENTITY].split(".")[-1]
     elif CONF_PROVINCE in data:
@@ -325,6 +337,23 @@ def _compute_device_title(data: dict[str, Any]) -> str:
     else:
         location = "Unknown"
     return f"CAP Alerts {provider} ({location})"
+
+
+@callback
+def retitle_gps_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Rename an entry still named for its coordinates. Says whether it was.
+
+    Only a title that is exactly the one the flow gave it: a title the user
+    chose is theirs, whatever it says.
+    """
+    if not entry.data.get(CONF_GPS_LOC) or CONF_PROVIDER not in entry.data:
+        return False
+    if entry.title != _compute_device_title(entry.data, coordinates=True):
+        return False
+    hass.config_entries.async_update_entry(
+        entry, title=_compute_device_title(entry.data)
+    )
+    return True
 
 
 def _validate_gps(value: str) -> tuple[str, str | None]:

@@ -125,7 +125,7 @@ async def test_gps_creates_an_entry(hass, enable_custom_integrations):
     result = await _submit(hass, result, {CONF_GPS_LOC: "52.52,13.405"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "bbk", CONF_GPS_LOC: "52.52,13.405"}
-    assert result["title"] == "CAP Alerts BBK (52.52,13.405)"
+    assert result["title"] == "CAP Alerts BBK (location)"
 
 
 @pytest.mark.asyncio

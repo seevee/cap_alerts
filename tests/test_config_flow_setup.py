@@ -155,7 +155,7 @@ async def test_nws_gps_creates_an_entry(hass, enable_custom_integrations):
     result = await _submit(hass, result, {CONF_GPS_LOC: "39.96 , -82.99"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "nws", CONF_GPS_LOC: "39.96,-82.99"}
-    assert result["title"] == "CAP Alerts NWS (39.96,-82.99)"
+    assert result["title"] == "CAP Alerts NWS (location)"
 
 
 @pytest.mark.parametrize(
@@ -225,7 +225,7 @@ async def test_eccc_gps_creates_an_entry(hass, enable_custom_integrations):
     result = await _submit(hass, result, {CONF_GPS_LOC: "45.42,-75.69"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "eccc", CONF_GPS_LOC: "45.42,-75.69"}
-    assert result["title"] == "CAP Alerts ECCC (45.42,-75.69)"
+    assert result["title"] == "CAP Alerts ECCC (location)"
 
 
 @pytest.mark.asyncio
@@ -357,7 +357,7 @@ async def test_meteoalarm_gps_polygon_creates_an_entry(
         CONF_GPS_LOC: "60.17,24.94",
     }
     # GPS wins over the country in the title, matching NWS/ECCC.
-    assert result["title"] == "CAP Alerts METEOALARM (60.17,24.94)"
+    assert result["title"] == "CAP Alerts METEOALARM (location)"
 
 
 @pytest.mark.asyncio
@@ -526,7 +526,7 @@ async def test_wmo_gps_creates_an_entry(hass, enable_custom_integrations):
         CONF_GPS_LOC: "19.43,-99.13",
     }
     name = WMO_SOURCE_NAMES["mx-smn-es"]
-    assert result["title"] == f"CAP Alerts WMO ({name} (19.43,-99.13))"
+    assert result["title"] == f"CAP Alerts WMO ({name} (location))"
 
 
 @pytest.mark.asyncio
@@ -605,7 +605,7 @@ async def test_gdacs_gps_creates_an_entry(hass, enable_custom_integrations):
     result = await _submit(hass, result, {CONF_GPS_LOC: "-33.87,151.21"})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "gdacs", CONF_GPS_LOC: "-33.87,151.21"}
-    assert result["title"] == "CAP Alerts GDACS (-33.87,151.21)"
+    assert result["title"] == "CAP Alerts GDACS (location)"
 
 
 @pytest.mark.asyncio

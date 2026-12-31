@@ -306,6 +306,29 @@ async def test_a_pre_existing_duplicate_is_reported_not_forced(
 
 
 @pytest.mark.asyncio
+async def test_the_duplicate_warning_does_not_print_the_coordinates(
+    hass, enable_custom_integrations, caplog
+):
+    """The scope key of an entry by coordinates holds them."""
+    from custom_components.cap_alerts import _async_ensure_scope_key
+
+    data = {CONF_PROVIDER: "nws", "gps_loc": "40.7128,-74.006"}
+    entries = [
+        MockConfigEntry(domain=DOMAIN, title="CAP Alerts NWS (location)", data=data)
+        for _ in range(2)
+    ]
+    with caplog.at_level("WARNING"):
+        for entry in entries:
+            entry.add_to_hass(hass)
+            _async_ensure_scope_key(hass, entry)
+
+    assert entries[0].unique_id == "nws:gps:40.7128,-74.006"
+    assert entries[1].unique_id is None
+    assert sum("duplicates" in r.message for r in caplog.records) == 1
+    assert "40.7128" not in caplog.text and "74.006" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_a_keyless_entry_still_blocks_a_duplicate(
     hass, enable_custom_integrations
 ):
