@@ -71,9 +71,13 @@ garage down the road share one. A seeded record is in no request until a
 device is near it.
 
 **Offset ranges.** Above a radius of 160 km the range widens with the
-radius. An entry uses a record only if the record's range is at least its
-own, and a new record is drawn from the widest range any entry using the
-store has, so that it suits them all.
+radius, and a new record is drawn from the widest range any entry using the
+store has. A place that has a record keeps it, whatever range it was drawn
+from and whatever radius the entry asking has now. A second draw for a place
+already asked about would show a second ring around it, and the place is
+then where the two overlap: raising the radius from 0 to 300 km that way
+left a median of 4,600 square km of the 8,000 one ring gives, and five such
+steps left 740.
 
 **What a journey gives away.** Each record's offset is drawn on its own, so
 along a drive the apparent centres scatter to every side of the road and
@@ -461,11 +465,10 @@ class LockStore:
                 whole = False
         made = 0
         with self._guard:
-            need = offset_range_km(self._widest(0.0))[1]
             before = set(self._seeded)
             seeded: set[tuple[float, float]] = set()
             for lat, lon in placed:
-                index = self._nearest(lat, lon, spacing, need, None)
+                index = self._nearest(lat, lon, spacing, None)
                 if index is None:
                     index = self._make(lat, lon, self._widest(0.0), spacing, day)
                     made += 1
@@ -516,12 +519,9 @@ class LockStore:
         )
         day = _day(today)
         who = _owner(owner)
-        # A record made for a narrower offset range than this entry's own
-        # would put it nearer the centre than its radius allows.
-        need = offset_range_km(radius_km)[1]
         with self._guard:
             current = self._in_force.get(who)
-            index = self._nearest(lat, lon, hold, need, current)
+            index = self._nearest(lat, lon, hold, current)
             if current is None and len(self._in_force) >= _MAX_OWNERS:
                 raise ValueError("too many entries hold a record in this store")
             if index is None:
@@ -547,11 +547,12 @@ class LockStore:
         return max([radius_km, *(radius for radius, _ in self._claims.values())])
 
     def _nearest(
-        self, lat: float, lon: float, hold: float, need: float, current: int | None
+        self, lat: float, lon: float, hold: float, current: int | None
     ) -> int | None:
-        """The record to use at a position: the nearest within ``hold`` whose
-        offset range is at least ``need``, or the one in use when no other is
-        nearer by the margin. ``None`` when no record reaches."""
+        """The record to use at a position: the nearest within ``hold``, or
+        the one in use when no other is nearer by the margin. ``None`` when
+        no record reaches. The range a record was drawn from has no say: see
+        "Offset ranges" above."""
         data = self._data
         reach = hold + SLACK_KM
         reach_lat = reach / KM_PER_DEGREE
@@ -573,8 +574,6 @@ class LockStore:
             for column in columns:
                 for index in self._cells.get((row, column), ()):
                     base = index * _FIELDS
-                    if data[base + _OFFSET_MAX] < need - 0.01:
-                        continue
                     away = haversine_km(lat, lon, data[base + _LAT], data[base + _LON])
                     if away > reach:
                         continue

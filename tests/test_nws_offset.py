@@ -465,26 +465,29 @@ def test_the_request_radius_is_built_from_the_largest_offset_not_the_draw():
     assert two.request_radius_km(RADIUS) == one.request_radius_km(RADIUS)
 
 
-def test_a_fixed_location_keeps_one_offset_while_its_offset_range_is_the_same():
-    """Up to 160 km every radius draws from the same range. Past that the
-    range widens with the radius, and a record made for a narrower one would
-    put the entry nearer the centre than its radius allows, so one is drawn
-    for it, once. Going back to a small radius stays on the wider record."""
+def test_a_place_keeps_its_offset_whatever_the_radius_is_set_to():
+    """A second draw for a place already asked about would show a second ring
+    around it, and the place would be left in what the two share. So the
+    record a place has is kept when the radius is raised past 160 km, where a
+    new record would be drawn from a wider range. The request still covers:
+    its radius is worked out from the range the record was drawn from."""
     store = _store()
     first = _at(store, *BATTERY, hysteresis_pct=0.0)
     assert first.hold_km == 0.0
-    for radius in (0.0, 16.0, 100.0, 160.0):
-        assert _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0) == first
+    for radius in (0.0, 16.0, 100.0, 160.0, 200.0, 300.0, 400.0, 0.0):
+        lock = _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0)
+        assert lock == first
+        reach = lock.request_radius_km(radius)
+        assert reach >= radius + lock.offset_km + SLACK_KM
     assert len(store) == 1
-    wide = _at(store, *BATTERY, radius_km=400.0, hysteresis_pct=0.0)
+    # A place with no record yet draws from the range of the radius in force.
+    away = _north(500.0)
+    wide = _at(store, *away, radius_km=400.0, hysteresis_pct=0.0)
     assert wide.offset_max_km == 140.0 and wide.offset_km >= 60.0
     assert len(store) == 2
-    for radius in (400.0, 100.0, 0.0, 400.0):
-        assert _at(store, *BATTERY, radius_km=radius, hysteresis_pct=0.0) == wide
-    assert len(store) == 2
     # No hold at all: the location was edited by more than the slack.
-    edited = _north(SLACK_KM + 0.1, start=(wide.lat, wide.lon))
-    assert _at(store, *edited, hysteresis_pct=0.0) != wide
+    edited = _north(SLACK_KM + 0.1, start=(first.lat, first.lon))
+    assert _at(store, *edited, hysteresis_pct=0.0) != first
 
 
 def test_a_tracker_s_hold_is_never_shorter_than_the_minimum():
@@ -559,16 +562,16 @@ _STEP = st.tuples(st.floats(0.0, 360.0), st.floats(0.0, 90.0))
 
 
 def _reaching(
-    rows: list[list[float]], lat: float, lon: float, hold: float, need: float = 0.0
+    rows: list[list[float]], lat: float, lon: float, hold: float
 ) -> list[int]:
-    """Every record within the asker's hold of the position whose offset range
-    is wide enough for the asker, by a plain pass. The hold is the one the
-    store goes by, rounded up to the ten metres a record keeps."""
+    """Every record within the asker's hold of the position, by a plain pass,
+    whatever range it was drawn from. The hold is the one the store goes by,
+    rounded up to the ten metres a record keeps."""
     reach = math.ceil(round(hold * 100.0, 6)) / 100.0 + SLACK_KM
     return [
         i
         for i, row in enumerate(rows)
-        if haversine_km(lat, lon, row[0], row[1]) <= reach and row[5] >= need - 0.01
+        if haversine_km(lat, lon, row[0], row[1]) <= reach
     ]
 
 
@@ -614,9 +617,7 @@ def test_over_any_journey_the_request_covers_the_radius_and_nothing_is_redrawn(
         lat, lon = displaced(lat, lon, km, bearing)
         lat = max(-90.0, min(90.0, lat))
         before = _records(store)
-        reached = _reaching(
-            before, lat, lon, hold_km(radius, pct), offset_range_km(radius)[1]
-        )
+        reached = _reaching(before, lat, lon, hold_km(radius, pct))
         lock = _at(store, lat, lon, radius_km=radius, hysteresis_pct=pct)
         # The circle asked about contains the circle wanted.
         to_centre = haversine_km(lat, lon, *lock.centre)
@@ -686,9 +687,7 @@ def test_anywhere_on_earth_the_record_taken_up_is_the_nearest_that_reaches(
         rows = _records(store)
         current = store.as_dict()["current"]
         store.changed = True
-        reached = _reaching(
-            rows, lat, lon, hold_km(radius, pct), offset_range_km(radius)[1]
-        )
+        reached = _reaching(rows, lat, lon, hold_km(radius, pct))
         lock = _at(store, lat, lon, radius_km=radius, hysteresis_pct=pct)
         if not reached:
             assert len(store) == len(rows) + 1
@@ -889,7 +888,7 @@ class _Travel(RuleBasedStateMachine):
         current = self.store.as_dict()["current"]
         self.store.changed = True
         hold = max(hold_km(self.radius, self.pct), self.minimum)
-        reached = _reaching(before, *self.at, hold, offset_range_km(self.radius)[1])
+        reached = _reaching(before, *self.at, hold)
         lock = self.store.lock_for(
             *self.at,
             radius_km=self.radius,
@@ -1859,15 +1858,14 @@ def test_a_record_is_drawn_from_the_widest_range_any_entry_has():
         assert one.centre == two.centre
         assert one.offset_max_km == two.offset_max_km == 140.0
         assert len(store) == 1
-    # Without the claim the small entry cannot know, and the big one draws.
+    # Without the claim the small entry cannot know. The big one then takes
+    # up the record the house has, and the house keeps its one centre.
     store = _store()
-    _at(store, *BATTERY, owner="small", **_LOCAL)
-    wide = _at(store, *BATTERY, owner="big", radius_km=400.0, min_hold_km=MIN_HOLD_KM)
-    assert wide.offset_max_km == 140.0 and len(store) == 2
-    # The small entry never moves to a narrower record than it has.
-    assert _at(store, *BATTERY, owner="small", **_LOCAL).offset_max_km == pytest.approx(
-        OFFSET_HIGH_FLOOR_KM
-    )
+    small = _at(store, *BATTERY, owner="small", **_LOCAL)
+    big = _at(store, *BATTERY, owner="big", radius_km=400.0, min_hold_km=MIN_HOLD_KM)
+    assert big.centre == small.centre and len(store) == 1
+    assert big.offset_max_km == pytest.approx(OFFSET_HIGH_FLOOR_KM)
+    assert big.request_radius_km(400.0) >= 400.0 + big.offset_km + MIN_HOLD_KM
 
 
 def test_records_are_remembered_unless_every_entry_has_that_switched_off():
