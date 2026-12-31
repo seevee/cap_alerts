@@ -194,8 +194,11 @@ as a second asset, `cap_alerts.nws_zones.jsonl.gz`, beside the zip and never
 inside it, so no install downloads it unasked. Pass it on the release that
 first lists the file's SHA-256 in `KNOWN_ZONE_DATA`
 (`providers/nws_zone_data.py`); the script refuses a file the tagged code does
-not list. Build it with `scripts/build_zone_dataset.py --tail-eps 0.02 --gzip`
-and run `scripts/check_zone_dataset.py` on it first.
+not list. The change that adds the hash also adds that release's tag to
+`ZONE_DATA_RELEASES` (`providers/nws_zone_release.py`), which is where an
+install downloads it from, so the release has to stay. Build it with
+`scripts/build_zone_dataset.py --tail-eps 0.02 --gzip` and run
+`scripts/check_zone_dataset.py` on it first.
 
 ## AI-Assisted Contributions
 
