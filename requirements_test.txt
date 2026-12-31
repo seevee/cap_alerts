@@ -24,7 +24,7 @@ pytest-cov==7.1.0
 # Property-based tests over the parsers (tests/test_property_*.py). Pinned
 # exactly: the example database and shrinking behave differently across
 # versions, and a failing example should reproduce the same way in CI.
-hypothesis==6.177.1
+hypothesis==6.179.0
 aiohttp>=3.10,<4
 # The one runtime requirement; the same pin as manifest.json so tests run
 # what Home Assistant installs.
