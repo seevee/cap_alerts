@@ -1064,7 +1064,7 @@ async def test_the_diagnostics_download_holds_nothing_a_place_could_be_worked_ou
     hass, storage, dataset, service
 ):
     """The download is pasted into public issues. For an entry in local mode it
-    says what the mode did, in counts, and carries no coordinate, no number
+    says what the mode did, in a few words, and carries no coordinate, no number
     of the lock record, no distance and no zone."""
     entry = _entry(hass)
     await _set_up(hass, entry)
@@ -1077,8 +1077,16 @@ async def test_the_diagnostics_download_holds_nothing_a_place_could_be_worked_ou
     assert local["position"] == "in_coverage"
     assert local["zone_lists"] == len(service.asked()) > 0
     assert local["lock_records"] == 1
-    assert sum(local["alerts_placed"].values()) == len(entry.runtime_data.data)
-    assert local["alerts_placed"]["at_position"] == 1
+    assert local["alerts_in_area_asked"] is True
+    assert local["alerts_placed"] == {
+        "at_position": True,
+        "nearby": True,
+        "unplaced": False,
+    }
+    # Nor what names one of the public alerts it holds.
+    assert all(
+        alert_id not in json.dumps(payload) for alert_id in entry.runtime_data.data
+    )
     known = next(iter(nws_zone_data.KNOWN_ZONE_DATA))
     assert local["zone_dataset"] == {
         "loaded": True,

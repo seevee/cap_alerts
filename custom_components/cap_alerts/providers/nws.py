@@ -817,23 +817,24 @@ class NWSProvider:
         """Local mode's facts for the diagnostics download (#316).
 
         ``None`` for an entry not in local mode. A diagnostics file is
-        pasted into public issues, so this holds counts and one word for
-        where the position stood, and nothing a place could be worked out
-        from: no position, no zone code, no lock record, no distance. The
-        distances together would fix the position to a few hundred metres.
+        pasted into public issues, so this holds one word for where the
+        position stood, small counts and yes or no, and nothing a place could
+        be worked out from: no position, no zone code, no lock record, no
+        distance. The distances together would fix the position to a few
+        hundred metres. How many alerts the area asked about has is not in it
+        either: active alerts are public, so the number narrows where that
+        area is.
         """
         local = self.local
         if local is None:
             return None
-        placed: dict[str, int] | None = None
+        placed: dict[str, bool] | None = None
         if self.placement is not None:
-            values = list(self.placement.values())
-            unplaced = sum(1 for value in values if value is None)
-            nearby = sum(1 for value in values if value)
+            values = self.placement.values()
             placed = {
-                "at_position": len(values) - unplaced - nearby,
-                "nearby": nearby,
-                "unplaced": unplaced,
+                "at_position": any(value == 0 for value in values),
+                "nearby": any(value for value in values),
+                "unplaced": any(value is None for value in values),
             }
         return {
             **self._last_poll,
@@ -841,7 +842,7 @@ class NWSProvider:
             # length: it is half that of the list refused, and so says how
             # many zones were asked about.
             "lists_shortened": self._limit < REQUEST_LIMIT,
-            "alerts_in_area_asked": len(self._area),
+            "alerts_in_area_asked": bool(self._area),
             "alerts_placed": placed,
             "lock_records": len(local.locks),
         }

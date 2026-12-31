@@ -22,17 +22,20 @@ reported. An entry that holds a position (GPS or tracker, whatever mode its
 scope reports) places its alerts by it, and for such an entry the dump also
 leaves out every field that can name the place: the alerts' geocodes, their
 sender and identifier, the senders on each convention row and the values of
-the geocode-prefix filter. An NWS entry in local mode (#316) asks by a list of
-zones around an offset position. The list is replaced as a point is, and what
-the mode did is reported in counts. Credential keys go through the same list even
-though no shipped provider authenticates today — the first one that does
-should not have to remember this file exists.
+the geocode-prefix filter. The alerts are public, so what names one of them
+gives its area as well: such an entry's rows carry no id and no entity id, and
+their times read past or ahead. An NWS entry in local mode (#316) asks by a list
+of zones around an offset position. The list is replaced as a point is, and what
+the mode did is reported in one word, small counts and yes or no. Credential
+keys go through the same list even though no shipped provider authenticates
+today — the first one that does should not have to remember this file exists.
 
 Raw alert bodies are left out: they are large, and geometry is already
 externalized (RFC §2.4) for that reason. What each alert contributes is its
 lifecycle — id, phase, timestamps, the sender whose dialect applies — which is
 what a report about a stuck or missing entity turns on. For an entry that
-holds a position the convention row's key still says which dialect applies.
+holds a position the row says whether the alert has an entity and which of its
+times have passed, and the convention row's key which dialect applies.
 """
 
 from __future__ import annotations
@@ -91,7 +94,7 @@ from .const import (
 )
 from .conventions import CONVENTIONS, PipelineStage, SourceConventions, conventions_for
 from .model import CAPAlert
-from .normalize import count_by_onset
+from .normalize import _parse_iso, count_by_onset
 from .providers.eccc import resolve_feed_urls
 from .providers.meteoalarm import METEOALARM_FEED_URL
 from .providers.nws import NWS_ALL_BASE, NWS_API_BASE
@@ -156,10 +159,23 @@ _SCOPE_KEYS: tuple[tuple[str, str], ...] = (
 # without a lookup: an alert at the position names its zone, county or
 # municipality in its geocodes; a BBK MoWaS sender is the issuing district's
 # station code, which the identifier repeats; and a WMO sender can be a
-# district observatory. The alert's ``id`` stays (a hash), and its ``event``
-# and ``sent`` still identify it.
+# district observatory. The others name the alert, and its area is public. The
+# ``id`` is a hash of what the feed publishes, so hashing each public alert
+# finds it, and an ``entity_id`` ends in a hash of the ``id`` and the entry
+# id, which is in the name of the downloaded file.
 _POSITION_KEYS: tuple[str, ...] = (CONF_TRACKER_ENTITY, CONF_GPS_LOC)
-_WITHHELD_FIELDS: tuple[str, ...] = ("geocodes", "identifier", "sender")
+_WITHHELD_FIELDS: tuple[str, ...] = (
+    "id",
+    "entity_id",
+    "geocodes",
+    "identifier",
+    "sender",
+)
+# The times of an alert, which such an entry reports as past or ahead. An alert
+# is often not the only one with its event and times, but those that share them
+# come from one office: of the 627 NWS had active on 2026-12-31, event and
+# ``sent`` left one forecast office for 99%, and the event alone for 16%.
+_TIME_FIELDS: tuple[str, ...] = ("sent", "onset", "expires", "ends")
 
 
 async def async_get_config_entry_diagnostics(
@@ -176,7 +192,8 @@ async def async_get_config_entry_diagnostics(
     resolved_config = coordinator.resolved_config
     resolved_options = coordinator.resolved_options
     alerts = list((coordinator.data or {}).values())
-    active, upcoming = count_by_onset(alerts, datetime.now(UTC))
+    now = datetime.now(UTC)
+    active, upcoming = count_by_onset(alerts, now)
     entity_ids = _entity_ids(hass, entry, provider)
     # What an NWS entry in local mode did on its last poll (#316), as the
     # provider reports it. ``None`` for every other entry.
@@ -220,26 +237,31 @@ async def async_get_config_entry_diagnostics(
             # its size, and the slower cadence a heavy one takes. ``None``
             # for every other provider and before the first read.
             "authority_index": getattr(coordinator.provider, "authority_index", None),
-            # NWS local mode (#316): what was asked and where the alerts were
-            # placed, in counts, and which zone dataset placed them. ``None``
-            # for an entry that is not in local mode.
+            # NWS local mode (#316): what was asked, where alerts were placed,
+            # and which zone dataset placed them. ``None`` for an entry that
+            # is not in local mode.
             "local_mode": _local_mode(hass, local_state),
         },
         # Whether the polygons behind this entry's refs are still in the
         # store (issue #197): has_geometry on an alert row is the ref, and a
         # ref outlives an eviction, so this is where a card's 404 shows up.
-        "geometry": _geometry(coordinator, entry.entry_id, alerts),
+        "geometry": _geometry(
+            coordinator, entry.entry_id, alerts, exact=not by_position
+        ),
         # What the restart restore did (issue #350): records seeded at setup
         # and when the file was last written or scheduled. The count is since
         # setup; a first boot after the upgrade, or a quiet entry, reads 0.
+        # The file is written when the alerts change, and the minute an alert
+        # began or ended is one of its times, so an entry that holds a
+        # position gives the date (UTC) here and in ``last_change``.
         "restore": {
             "seeded_at_boot": coordinator.seeded_at_boot,
-            "last_saved": coordinator.last_saved,
+            "last_saved": _day(coordinator.last_saved, by_position),
         },
         "update": {
             "success": coordinator.last_update_success,
             "last_success": _iso(coordinator.last_update_success_time),
-            "last_change": _iso(coordinator.last_change_time),
+            "last_change": _day(_iso(coordinator.last_change_time), by_position),
             "last_failure": _iso(coordinator.last_update_failure_time),
             "last_failure_error": _scrub_location(
                 coordinator.last_update_failure, resolved_config, zones=by_position
@@ -278,9 +300,10 @@ async def async_get_config_entry_diagnostics(
             ),
             # Present only for an entry that holds a position, so a field
             # missing from every row reads as held back rather than unsent.
+            # Whether an alert has an entity is in ``has_entity`` there.
             **({"withheld": list(_WITHHELD_FIELDS)} if by_position else {}),
             "entries": [
-                _alert_row(a, entity_ids.get(a.id), places=not by_position)
+                _alert_row(a, entity_ids.get(a.id), now, places=not by_position)
                 for a in alerts[:MAX_ALERT_ROWS]
             ],
         },
@@ -291,6 +314,25 @@ async def async_get_config_entry_diagnostics(
 def _iso(value: datetime | None) -> str | None:
     """A timestamp as ISO 8601, or ``None``."""
     return value.isoformat() if value is not None else None
+
+
+def _day(value: str | None, only: bool) -> str | None:
+    """An ISO 8601 timestamp, cut to its date when ``only`` the date is wanted."""
+    return value[:10] if value and only else value
+
+
+def _past_or_ahead(value: str | None, now: datetime) -> str:
+    """Where a feed's time stands against ``now``; empty when it sent none.
+
+    ``count_by_onset`` splits at the same point, so a row whose ``onset`` reads
+    ``ahead`` is one of the alerts counted as upcoming.
+    """
+    if not value:
+        return ""
+    at = _parse_iso(value)
+    if at is None:
+        return "unreadable"
+    return "ahead" if at > now else "past"
 
 
 def _scope(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -469,7 +511,8 @@ def _local_mode(
 ) -> dict[str, Any] | None:
     """What an NWS entry in local mode did last, and the dataset it used (#316).
 
-    The provider reports counts and one word (``NWSProvider.local_state``).
+    The provider reports what cannot lead to the place
+    (``NWSProvider.local_state``).
     The dataset is named by its checksum and the NWS release it was built
     from, which are the same on every installation.
     """
@@ -527,7 +570,7 @@ def _entity_ids(
 
 
 def _alert_row(
-    alert: CAPAlert, entity_id: str | None, *, places: bool = True
+    alert: CAPAlert, entity_id: str | None, now: datetime, *, places: bool = True
 ) -> dict[str, Any]:
     """One alert's identity and lifecycle — no body text, no geometry.
 
@@ -540,8 +583,11 @@ def _alert_row(
     against the codes the feed actually published, and they are no
     finer-grained than what the entry is already configured for. ``places``
     is false for an entry that holds a position, which the download redacts:
-    every field named in ``_WITHHELD_FIELDS`` can name the place around it, so
-    the row is built in full and those fields are taken out of it.
+    every field named in ``_WITHHELD_FIELDS`` can name the place around it or
+    the public alert, so the row is built in full and those fields are taken
+    out of it. The row then says whether there is an entity, not which, and
+    the times in ``_TIME_FIELDS`` say whether they have passed: that an alert
+    is still listed after it expired is what a stuck entity turns on.
     """
     row = {
         "id": alert.id,
@@ -569,15 +615,26 @@ def _alert_row(
     if not places:
         for name in _WITHHELD_FIELDS:
             del row[name]
+        row["has_entity"] = entity_id is not None
+        for name in _TIME_FIELDS:
+            row[name] = _past_or_ahead(getattr(alert, name), now)
     return _sparse(row)
 
 
 def _geometry(
-    coordinator: Any, entry_id: str, alerts: list[CAPAlert]
+    coordinator: Any, entry_id: str, alerts: list[CAPAlert], *, exact: bool = True
 ) -> dict[str, Any]:
-    """The entry's share of the geometry store and what has fallen out of it."""
+    """The entry's share of the geometry store and what has fallen out of it.
+
+    ``exact`` is false for an entry that holds a position. The size of a
+    polygon to the byte can tell which public alert it belongs to, so the
+    share is then rounded up to the next hundredth of the budget.
+    """
     store = coordinator.geometry_store
     refs, stored_bytes = store.usage(entry_id)
+    if not exact:
+        step = max(1, store.max_bytes // 100)
+        stored_bytes = -(-stored_bytes // step) * step
     return {
         "stored_refs": refs,
         "stored_bytes": stored_bytes,

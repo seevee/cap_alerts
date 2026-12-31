@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -44,6 +45,7 @@ from custom_components.cap_alerts.providers.meteoalarm_conventions import (
     FMI_SENDER,
     METEOFRANCE_SENDER,
 )
+from custom_components.cap_alerts.sensor import _alert_object_id, _short_hash
 from tests.conftest import make_alert
 from tests.ha_testing import (
     MockConfigEntry,
@@ -221,13 +223,14 @@ async def test_an_entry_that_holds_a_position_lists_nothing_that_names_the_place
     station code, repeated in the identifier. MeteoAlarm's fully-mobile mode
     reports its country source as the scope, but its tracker does the
     filtering, so it is held to the same rule. The alert is still listed by
-    its id, event and lifecycle."""
+    its event and lifecycle."""
     payload = await _payload(hass, _entry(data, alerts=[_held(data[CONF_PROVIDER])]))
 
     (row,) = payload["alerts"]["entries"]
-    assert row["id"] == "a" and row["event"] == "Flood Warning"
-    assert not {"geocodes", "identifier", "sender"} & set(row)
-    assert payload["alerts"]["withheld"] == ["geocodes", "identifier", "sender"]
+    assert row["event"] == "Flood Warning"
+    withheld = ["id", "entity_id", "geocodes", "identifier", "sender"]
+    assert not set(withheld) & set(row)
+    assert payload["alerts"]["withheld"] == withheld
     (convention_row,) = payload["conventions"]["rows_in_effect"]
     assert "senders" not in convention_row
     assert convention_row["sender_count"] == 1
@@ -252,6 +255,7 @@ async def test_an_entry_configured_by_an_area_keeps_its_alerts_place_fields(hass
     payload = await _payload(hass, _entry(data, alerts=[_held(data[CONF_PROVIDER])]))
 
     (row,) = payload["alerts"]["entries"]
+    assert row["id"] == "a"
     assert row["geocodes"] == {"UGC": ["NYZ072", "NYC061"], "SAME": ["036061"]}
     assert row["sender"] == _PLACE_SENDER
     assert row["identifier"] == _PLACE_IDENTIFIER
@@ -259,6 +263,149 @@ async def test_an_entry_configured_by_an_area_keeps_its_alerts_place_fields(hass
     (convention_row,) = payload["conventions"]["rows_in_effect"]
     assert convention_row["senders"] == [_PLACE_SENDER]
     assert "sender_count" not in convention_row
+
+
+_POLYGON = {
+    "type": "Polygon",
+    "coordinates": [[[-74.1, 40.6], [-73.9, 40.6], [-73.9, 40.8], [-74.1, 40.6]]],
+}
+
+
+async def _holding_one_public_alert(hass, data):
+    """An entry with one alert, its entity and its polygon, and the payload.
+
+    Its times fall a day either side of now, to the second, and the set last
+    changed when it was sent.
+    """
+    now = datetime.now(UTC).replace(microsecond=0)
+    alert = make_alert(
+        id="5f0c3d2a91be",
+        provider=data[CONF_PROVIDER],
+        event="Flood Warning",
+        sent=(now - timedelta(days=1, seconds=11)).isoformat(),
+        onset=(now - timedelta(days=1, seconds=7)).isoformat(),
+        expires=(now + timedelta(days=1, seconds=13)).isoformat(),
+        ends=(now + timedelta(days=1, seconds=17)).isoformat(),
+        phase="new",
+        geometry=_POLYGON,
+    )
+    store = GeometryStore()
+    changed = datetime.fromisoformat(alert.sent)
+    entry = _entry(
+        data,
+        geometry_store=store,
+        last_change=changed,
+        last_saved=changed.isoformat(),
+    )
+    ref = f"{entry.entry_id}:{data[CONF_PROVIDER]}:{alert.id}"
+    alert = replace(alert, geometry_ref=ref)
+    entry.runtime_data.data = {alert.id: alert}
+    await store.put(ref, _POLYGON)
+    entry.add_to_hass(hass)
+    unique_id = f"{entry.entry_id}_{data[CONF_PROVIDER]}_{alert.id}"
+    entity = er.async_get(hass).async_get_or_create(
+        "sensor",
+        DOMAIN,
+        unique_id,
+        suggested_object_id=_alert_object_id(unique_id, alert.event),
+        config_entry=entry,
+    )
+    return entry, alert, entity, await _payload(hass, entry)
+
+
+def _ways_back(entry, alert) -> dict[str, str]:
+    """What a reader can compute from a public alert and look for in the dump.
+
+    The feed publishes everything here but the entry id, which Home Assistant
+    puts in the name of the downloaded file.
+    """
+    unique_id = f"{entry.entry_id}_{alert.provider}_{alert.id}"
+    return {
+        "the id": alert.id,
+        "the entity id": _short_hash(unique_id),
+        "sent": alert.sent[:19],
+        "onset": alert.onset[:19],
+        "expires": alert.expires[:19],
+        "ends": alert.ends[:19],
+        "the size of its polygon": str(
+            len(json.dumps(_POLYGON, separators=(",", ":")))
+        ),
+    }
+
+
+@pytest.mark.parametrize("data", _BY_POSITION, ids=_BY_POSITION_IDS)
+async def test_a_public_alert_cannot_be_matched_to_one_held_at_a_position(hass, data):
+    """An alert's area is public, so whatever says which alert it is gives the
+    place the redaction took out. What a stuck entity turns on is still there:
+    the event, the phase, whether it has an entity and what has passed."""
+    entry, alert, _entity, payload = await _holding_one_public_alert(hass, data)
+
+    dumped = json.dumps(payload)
+    found = [name for name, text in _ways_back(entry, alert).items() if text in dumped]
+    assert found == []
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["event"] == "Flood Warning" and row["phase"] == "new"
+    assert row["has_entity"] is True and row["has_geometry"] is True
+    assert [row[k] for k in ("sent", "onset", "expires", "ends")] == [
+        "past",
+        "past",
+        "ahead",
+        "ahead",
+    ]
+    assert payload["update"]["last_change"] == alert.sent[:10]
+    assert payload["restore"]["last_saved"] == alert.sent[:10]
+
+
+async def test_an_entry_configured_by_an_area_names_its_alerts_in_full(hass):
+    """The control for the test above: every way back is there to be found."""
+    entry, alert, entity, payload = await _holding_one_public_alert(
+        hass, {CONF_PROVIDER: "nws", CONF_ZONE_ID: "NYZ072"}
+    )
+
+    dumped = json.dumps(payload)
+    assert all(text in dumped for text in _ways_back(entry, alert).values())
+    (row,) = payload["alerts"]["entries"]
+    assert row["entity_id"] == entity.entity_id and "has_entity" not in row
+    assert payload["update"]["last_change"] == alert.sent
+    assert payload["restore"]["last_saved"] == alert.sent
+
+
+async def test_a_row_at_a_position_says_what_its_feed_sent_for_a_time(hass):
+    """A time the feed left out stays out of the row, one that cannot be read
+    says so, and an alert still held after it expired shows as that."""
+    entry = _entry(
+        {CONF_PROVIDER: "nws", CONF_GPS_LOC: "40.7128,-74.006"},
+        alerts=[
+            make_alert(id="a", expires="2026-01-01T00:00:00Z", ends="", onset="soon"),
+        ],
+    )
+
+    payload = await _payload(hass, entry)
+
+    (row,) = payload["alerts"]["entries"]
+    assert row["expires"] == "past" and row["onset"] == "unreadable"
+    # No entity was registered for it, and nothing had changed or been saved.
+    assert not {"ends", "has_entity"} & set(row)
+    assert payload["update"]["last_change"] is None
+    assert payload["restore"]["last_saved"] is None
+
+
+@pytest.mark.parametrize(
+    ("held", "reported"),
+    [(0, 0), (1, 50), (50, 50), (51, 100), (5000, 5000)],
+)
+async def test_the_polygon_share_at_a_position_is_rounded_up(hass, held, reported):
+    """To the next hundredth of the budget, so a share is never reported as
+    none while something is stored."""
+    store = SimpleNamespace(
+        max_bytes=5000, usage=lambda _entry_id: (1, held), has=lambda _ref: True
+    )
+    entry = _entry(
+        {CONF_PROVIDER: "nws", CONF_GPS_LOC: "40.7128,-74.006"}, geometry_store=store
+    )
+
+    assert (await _payload(hass, entry))["geometry"]["stored_bytes"] == reported
 
 
 @pytest.mark.parametrize("data", _BY_POSITION, ids=_BY_POSITION_IDS)
@@ -1119,8 +1266,8 @@ async def test_a_local_mode_entry_reports_a_zone_question_and_no_zones(hass):
         "zone_lists": 2,
         "unreadable_records": 0,
         "lists_shortened": False,
-        "alerts_in_area_asked": 9,
-        "alerts_placed": {"at_position": 1, "nearby": 6, "unplaced": 0},
+        "alerts_in_area_asked": True,
+        "alerts_placed": {"at_position": True, "nearby": True, "unplaced": False},
         "lock_records": 3,
     }
     entry = _entry(

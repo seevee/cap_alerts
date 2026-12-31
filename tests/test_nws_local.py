@@ -1734,9 +1734,10 @@ async def test_local_mode_reports_what_its_last_poll_did_in_counts(
     before = provider.local_state
     assert before["position"] == "not_polled"
     assert before["alerts_placed"] is None and before["zone_lists"] == 0
+    assert before["alerts_in_area_asked"] is False
 
     service = _NWS([*_everywhere(), unplaced, broken])
-    alerts = await _poll(provider, service, monkeypatch)
+    await _poll(provider, service, monkeypatch)
 
     state = provider.local_state
     assert state["position"] == "in_coverage"
@@ -1744,11 +1745,37 @@ async def test_local_mode_reports_what_its_last_poll_did_in_counts(
     assert state["lists_shortened"] is False
     assert state["lock_records"] == 1
     assert state["unreadable_records"] == 1
-    placed = state["alerts_placed"]
-    assert placed["at_position"] == 1 and placed["unplaced"] == 1
-    assert placed["nearby"] == len(alerts) - 2 > 5
-    assert state["alerts_in_area_asked"] >= len(alerts)
+    # Whether, and not how many: active alerts are public, so the number in
+    # the area asked about says roughly where that area is.
+    assert state["alerts_placed"] == {
+        "at_position": True,
+        "nearby": True,
+        "unplaced": True,
+    }
+    assert state["alerts_in_area_asked"] is True
     assert _plain(state) and _plain(before)
+
+
+@pytest.mark.parametrize(
+    ("placement", "said"),
+    [
+        ({}, (False, False, False)),
+        ({"a": 0.0, "b": 0.0}, (True, False, False)),
+        ({"a": 12.5, "b": 3.0}, (False, True, False)),
+        ({"a": None, "b": None}, (False, False, True)),
+        ({"a": 0.0, "b": 3.0, "c": None}, (True, True, True)),
+    ],
+    ids=["none held", "at the position", "nearby", "not placed", "one of each"],
+)
+def test_where_alerts_were_placed_is_said_and_not_counted(lattice, placement, said):
+    """An alert with no distance is neither at the position nor nearby."""
+    provider = _provider(lattice)
+    provider.placement = placement
+
+    placed = provider.local_state["alerts_placed"]
+    assert tuple(placed) == ("at_position", "nearby", "unplaced")
+    assert all(isinstance(value, bool) for value in placed.values())
+    assert tuple(placed.values()) == said
 
 
 async def test_local_mode_reports_where_the_position_stood(lattice, monkeypatch):

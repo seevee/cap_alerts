@@ -263,8 +263,14 @@ diagnostics**. Attach it to a bug report instead of a debug log. It reports:
 
 GPS coordinates, the tracker entity, and the MeteoAlarm country source are
 redacted everywhere they appear, including inside provider URLs and in the
-last failure message. Alert text and geometry are omitted. The file is safe to
-paste into a public issue.
+last failure message. Alert text and geometry are omitted.
+
+Alerts are public, so which alert an entry holds also says roughly where it is.
+For an entry that uses GPS or a tracker, the file leaves out what names an alert:
+its ID, entity ID, area codes and exact times. It still lists the kind and
+severity of each alert, which can narrow the place to a region. In a public issue
+about such an entry, leave out alert entity IDs and screenshots of the alert as
+well.
 
 ## Removal
 
