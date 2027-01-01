@@ -218,6 +218,19 @@ counts, `cap:` extensions, body status and expiry. It is the measurement
 behind the WMO feed-source design (#210); re-run it before changing the
 body-level filters.
 
+`scripts/wmo_source_sweep.py` (read-only, run with the project's virtualenv)
+polls every WMO registry source once with the integration's own provider and
+sorts them into six rows: `ok`, `empty`, `gone` (every listed document
+answered 404 or 410), `unreadable` (the poll fails under #530), `index-failed`
+and `index-timeout`. It stops asking a source for documents once one has been
+read, and for an unreadable source with `http://` links it asks up to three
+again over `https://`. Its first run, on 2026-12-31 over 140 sources, found
+two unreadable: PAGASA (a broken certificate chain) and South Africa (#539).
+Run it before a prerelease, since an unreadable source is an entry that shows
+unavailable. A row is one reading: indexes time out and recover within
+minutes, so look twice before acting on one. `tests/test_wmo_source_sweep.py`
+holds the six rows, the early stop and the https retry against made-up feeds.
+
 `scripts/twc_slot_probe.py` (stdlib only, read-only) walks every tsunami.gov
 product slot and reports the bulletin each holds, identifier collisions across
 slots, and conditional-GET support; `--discover` brute-forces the slot space,
