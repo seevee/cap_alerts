@@ -77,7 +77,9 @@ from and whatever radius the entry asking has now. A second draw for a place
 already asked about would show a second ring around it, and the place is
 then where the two overlap: raising the radius from 0 to 300 km that way
 left a median of 4,600 square km of the 8,000 one ring gives, and five such
-steps left 740.
+steps left 740. A seeded record no device has been near keeps its range as
+well. It was in no request, so a second draw for it would show nothing, but
+the store does not note which records have been used.
 
 **What a journey gives away.** Each record's offset is drawn on its own, so
 along a drive the apparent centres scatter to every side of the road and
