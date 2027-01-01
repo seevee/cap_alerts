@@ -43,7 +43,7 @@ from .const import (
     user_agent_for,
 )
 from .coordinator import AlertsDataUpdateCoordinator
-from .flows.common import compute_scope_key
+from .flows.common import compute_scope_key, retitle_gps_entry
 from .geometry_store import GeometryStore
 from .issues import async_delete_issues, async_sync_issues
 from .providers import get_provider
@@ -81,12 +81,12 @@ def _async_ensure_scope_key(hass: HomeAssistant, entry: ConfigEntry) -> None:
     key = compute_scope_key(entry.data)
     existing = hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, key)
     if existing is not None:
+        # The key is not printed: for an entry by coordinates it holds them.
         _LOGGER.warning(
-            "%s duplicates %s: both watch %s. Delete one — until then neither "
-            "is protected from a third",
+            "%s duplicates %s: both watch the same place. Delete one — until "
+            "then neither is protected from a third",
             entry.title,
             existing.title,
-            key,
         )
         return
     hass.config_entries.async_update_entry(entry, unique_id=key)
@@ -94,6 +94,8 @@ def _async_ensure_scope_key(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: CAPAlertsConfigEntry) -> bool:
     """Set up CAP Alerts from a config entry."""
+    # First, so that nothing below names the entry by its coordinates.
+    retitle_gps_entry(hass, entry)
     _async_ensure_scope_key(hass, entry)
     # Before the first refresh: once the legacy NAAD host retires, a feed
     # source pinned to it fails every first refresh, and the repair card is

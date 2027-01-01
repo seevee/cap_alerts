@@ -214,7 +214,7 @@ async def test_a_prefilled_value_submits_unchanged(hass, enable_custom_integrati
     result = await _submit(hass, result, {CONF_GPS_LOC: _default(result)})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "nws", CONF_GPS_LOC: _HOME}
-    assert result["title"] == f"CAP Alerts NWS ({_HOME})"
+    assert result["title"] == "CAP Alerts NWS (location)"
 
 
 # ---------------------------------------------------------------------------

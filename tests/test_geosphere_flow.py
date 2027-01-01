@@ -108,7 +108,7 @@ async def test_gps_is_checked_then_creates_an_entry(
     result = await _submit(hass, result, {CONF_GPS_LOC: _VIENNA})
     assert result["type"] == "create_entry"
     assert result["data"] == {CONF_PROVIDER: "geosphere", CONF_GPS_LOC: _VIENNA}
-    assert result["title"] == f"CAP Alerts GEOSPHERE ({_VIENNA})"
+    assert result["title"] == "CAP Alerts GEOSPHERE (location)"
     assert scope_checks == [result["data"]]
 
 
@@ -178,7 +178,7 @@ async def test_reconfigure_gps_shows_the_stored_point_and_rewrites(
     assert result["type"] == "abort"
     assert result["reason"] == "reconfigure_successful"
     assert entry.data == {CONF_PROVIDER: "geosphere", CONF_GPS_LOC: _GRAZ}
-    assert entry.title == f"CAP Alerts GEOSPHERE ({_GRAZ})"
+    assert entry.title == "CAP Alerts GEOSPHERE (location)"
 
 
 @pytest.mark.asyncio
