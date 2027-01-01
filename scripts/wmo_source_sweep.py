@@ -28,14 +28,16 @@ Each source lands in one of six rows:
 Only ``unreadable`` is new with #530; before it those sources read as zero
 alerts and a healthy update. Its first run, on 2026-12-31 over 140 sources,
 found two: ``ph-pagasa-en`` (a broken certificate chain on the document
-host) and ``za-saws-en`` (every link is ``http://`` and answers 521, #539).
+host) and ``za-saws-en`` (every link is ``http://`` and answers 521). The
+provider has since asked a failed ``http://`` link again over ``https://``
+(#539), which reads South Africa.
 
 It asks little of the hosts. Once one of a source's documents has been read
 the rest are not asked for, since one body settles the verdict. The provider
 asks five at a time, so a source costs its feeds and one to five documents.
 For an ``unreadable`` source that lists ``http://`` links, up to three are
-asked for again over ``https://``, which is how South Africa's cause was
-found. Nothing is written upstream, and nothing here unless ``--json`` names
+asked for once more each way, so the row shows what both schemes answer.
+Nothing is written upstream, and nothing here unless ``--json`` names
 a file. Exits 0 whatever it finds and 2 when the registry cannot be read.
 
 A verdict is one reading. On the first day five indexes timed out twice
@@ -86,16 +88,27 @@ class _SweepCache(CAPContentCache):
     """A source's cache for one poll, counting how each document ended.
 
     Stops asking once a body has been read: the provider carries on with
-    empty stand-ins, which parse as nothing.
+    empty stand-ins, which parse as nothing. The provider asks a failed
+    ``http://`` link again over ``https://`` (#539). That is the same
+    document, so it is listed once and its second outcome stands.
     """
 
     def __init__(self) -> None:
         super().__init__()
+        # One per document, as first asked.
         self.urls: list[str] = []
-        self.read = 0
-        self.failed = 0
-        self.gone = 0
+        self.read = False
         self.first_failure = ""
+        # How each document ended, by its address without the scheme.
+        self._ended: dict[str, str] = {}
+
+    @property
+    def failed(self) -> int:
+        return sum(1 for ended in self._ended.values() if ended == "failed")
+
+    @property
+    def gone(self) -> int:
+        return sum(1 for ended in self._ended.values() if ended == "gone")
 
     def _warn_once(self, url: str, msg: str, *args: object) -> None:
         """Keep the first failure's reason instead of logging each one."""
@@ -110,16 +123,17 @@ class _SweepCache(CAPContentCache):
     async def fetch(
         self, session: aiohttp.ClientSession, url: str, **kwargs: Any
     ) -> Fetched:
-        self.urls.append(url)
+        address = url.partition("://")[2]
+        if address not in self._ended:
+            self.urls.append(url)
         if self.read:
             return Fetched("", False)
         fetched = await super().fetch(session, url, **kwargs)
         if fetched.body is not None:
-            self.read += 1
-        elif fetched.failed:
-            self.failed += 1
+            self.read = True
+            self._ended[address] = "read"
         else:
-            self.gone += 1
+            self._ended[address] = "failed" if fetched.failed else "gone"
         return fetched
 
 
@@ -132,6 +146,9 @@ class Row:
     listed: int = 0
     failed: int = 0
     gone: int = 0
+    # Links first asked over http://. Once a body has come over https the
+    # provider asks that host's other links over https first, so for a source
+    # that was read this counts only the ones before it.
     http_links: int = 0
     reason: str = ""
     # (over http, over https) for up to three links of an unreadable source.

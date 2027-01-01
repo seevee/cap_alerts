@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from defusedxml import DefusedXmlException
@@ -700,6 +701,11 @@ def _build_alert(
     )
 
 
+def _https_twin(url: str) -> str | None:
+    """The same address over https for an ``http://`` link, else ``None``."""
+    return "https://" + url[7:] if url[:7].lower() == "http://" else None
+
+
 # ---------------------------------------------------------------------------
 # Provider
 # ---------------------------------------------------------------------------
@@ -733,6 +739,10 @@ class WMOProvider:
         # retired its feeds (issue #333), so a 404 is no longer an outage.
         self._mirror_404s = 0
         self._mirror_probe_at: datetime | None = None
+        # Hosts whose ``http://`` document links failed and gave a body over
+        # ``https://`` (#539). Their links are asked over https first from
+        # then on, so a poll does not repeat one failing request per document.
+        self._https_hosts: set[str] = set()
 
     @property
     def name(self) -> str:
@@ -923,7 +933,9 @@ class WMOProvider:
         and none could be read, fresh or cached, with at least one fetch
         failing, ``ProviderError`` is raised, since zero alerts would read as
         an all-clear from a source nobody heard from (#530). A ``404`` or
-        ``410`` is the host's answer and is not such a failure.
+        ``410`` is the host's answer and is not such a failure. An
+        ``http://`` link that fails is asked for once more over ``https://``
+        before it counts (#539, ``_fetch_document``).
         """
         source_id = (config.get(CONF_SOURCE_ID) or "").strip()
         if not source_id:
@@ -1005,13 +1017,14 @@ class WMOProvider:
         )
         semaphore = asyncio.Semaphore(5)
 
-        async def _fetch_one(cap_url: str) -> Fetched:
+        async def _fetch_one(cap_url: str) -> tuple[Fetched, str]:
             async with semaphore:
-                return await cache.fetch(session, cap_url, user_agent=user_agent)
+                return await self._fetch_document(session, cache, cap_url, user_agent)
 
-        fetched: list[Fetched] = await asyncio.gather(
+        answers: list[tuple[Fetched, str]] = await asyncio.gather(
             *[_fetch_one(cap_url) for cap_url in cap_urls]
         )
+        fetched = [item for item, _ in answers]
 
         # Nothing read and at least one fetch that failed: there is no answer
         # to report, and [] would be an all-clear (#530). One body, fresh or
@@ -1032,9 +1045,10 @@ class WMOProvider:
         loop = asyncio.get_running_loop()
         now = _utcnow()
         include_tests = wants_test_messages(options)
-        parsed: list[tuple[str, CAPDoc]] = []
+        parsed: list[tuple[str, str, CAPDoc]] = []
         seen_identifiers: set[str] = set()
-        for cap_url, (body, _) in zip(cap_urls, fetched):
+        for cap_url, (item, answered_url) in zip(cap_urls, answers):
+            body = item.body
             if body is None:
                 # The cache already warned, once per URL; this line only ties
                 # the miss to the source for anyone reading at debug.
@@ -1048,26 +1062,62 @@ class WMOProvider:
                     continue
                 seen_identifiers.add(doc.identifier)
             if _doc_is_live(doc, now, include_tests=include_tests):
-                parsed.append((cap_url, doc))
+                parsed.append((cap_url, answered_url, doc))
 
         # (e) Resolve revision chains within this poll.
-        leaf_ids = {d.identifier for d in resolve_chain_leaves([d for _, d in parsed])}
+        leaf_ids = {
+            d.identifier for d in resolve_chain_leaves([d for _, _, d in parsed])
+        }
 
         # (f) Build CAPAlert objects for the leaf revisions.
         language = str(options.get(CONF_LANGUAGE, "") or "").strip()
         alerts: list[CAPAlert] = []
-        for cap_url, doc in parsed:
+        for cap_url, answered_url, doc in parsed:
             if doc.identifier and doc.identifier not in leaf_ids:
                 continue
             info = select_info(doc, language)
             alt = select_alt_info(doc, info)
+            # The id stays on the listed link. ``url`` is the address that
+            # answered, which for an ``http://`` link may be its https twin.
             alert_id = _compute_wmo_id(doc.identifier, cap_url)
-            alerts.append(_build_alert(doc, info, cap_url, alert_id, alt))
+            alerts.append(_build_alert(doc, info, answered_url, alert_id, alt))
 
         gps_loc = config.get(CONF_GPS_LOC)
         if gps_loc:
             return self._filter_by_polygon(alerts, gps_loc, source_id)
         return alerts
+
+    async def _fetch_document(
+        self,
+        session: aiohttp.ClientSession,
+        cache: CAPContentCache,
+        cap_url: str,
+        user_agent: str | None,
+    ) -> tuple[Fetched, str]:
+        """One listed document, and the address that answered for it (#539).
+
+        An ``http://`` link whose fetch fails is asked for once more over
+        ``https://``: South Africa lists only http links, which answer 521
+        while the same paths over https are served. A 404 or 410 is the
+        host's answer and is not asked again, and an ``https://`` link is
+        never tried over http. Once a host has given a body over https its
+        links are asked that way first, with the listed link as the second
+        try.
+        """
+        secure = _https_twin(cap_url)
+        if secure is None:
+            return await cache.fetch(session, cap_url, user_agent=user_agent), cap_url
+        host = urlsplit(cap_url).netloc.lower()
+        first, second = (
+            (secure, cap_url) if host in self._https_hosts else (cap_url, secure)
+        )
+        fetched = await cache.fetch(session, first, user_agent=user_agent)
+        if not fetched.failed:
+            return fetched, first
+        fetched = await cache.fetch(session, second, user_agent=user_agent)
+        if second == secure and fetched.body is not None:
+            self._https_hosts.add(host)
+        return fetched, second
 
     def _note_mirror_404(self, source_id: str, now: datetime) -> None:
         """Count a mirror 404 under ``auto``; past the streak, back it off."""

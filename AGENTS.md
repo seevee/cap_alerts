@@ -117,7 +117,7 @@ custom_components/cap_alerts/
     naad_stream.py        # NAAD TLS streaming transport: frame reassembly, heartbeats, watchdog, reconnect/backoff — no alert semantics
     meteoalarm.py         # MeteoAlarm (EUMETNET) per-country CAP JSON; the host sends no validators, so a poll asks HEAD and downloads only when Content-Length differs from the body it kept, with a full download every 3 h; one read per country shared by the entries on a session (#446)
     meteoalarm_xml.py     # a MeteoAlarm CAP XML document turned into the country feed's own `{alert, uuid}` shape, so the one reader serves a real-time path too (#56): CAP-namespace elements only, empty elements omitted, CRLF to LF, `incidents` dropped; stdlib + defusedxml, no HA imports. Nothing calls it yet
-    wmo.py                # WMO: the authority's own feed (registry record) first, the retired SWIC mirror merged in where it still answers (#333: backs off after 3 x 404), unioned by CAP identifier, RSS or Atom index → CAP XML; per-language <info> selection; Buddhist-Era year fix; a heavy authority index is re-read every 30 min with its last link list standing in (#309); the poll fails when documents are listed and none could be read, with at least one fetch failing (#530)
+    wmo.py                # WMO: the authority's own feed (registry record) first, the retired SWIC mirror merged in where it still answers (#333: backs off after 3 x 404), unioned by CAP identifier, RSS or Atom index → CAP XML; per-language <info> selection; Buddhist-Era year fix; a heavy authority index is re-read every 30 min with its last link list standing in (#309); the poll fails when documents are listed and none could be read, with at least one fetch failing (#530); an `http://` document link that fails is asked for once more over `https://` (#539)
     gdacs.py              # GDACS: two global RSS indexes unioned → CAPAlert (no CAP body exists); per-episode GeoJSON geometry, RSS-stage filters, eventid-based identity; a failed index is stood in for by its last good read for 90 min
     bbk.py                # BBK / NINA (Germany): district dashboard or five channel indexes → CAP-over-JSON documents + per-warning GeoJSON; MoWaS/KATWARN/BIWAPP/LHP + DWD relay; a failed channel index is stood in for by its last good read for 90 min (#453)
     au.py                 # Australian state feeds (NSW RFS, QFD, WA DFES, TasALERT): one EDXL-DE document per state → CAP-AU alerts; AlertLevel tier drives severity, marker circles → points, expires dropped (regeneration TTL)
@@ -224,9 +224,10 @@ sorts them into six rows: `ok`, `empty`, `gone` (every listed document
 answered 404 or 410), `unreadable` (the poll fails under #530), `index-failed`
 and `index-timeout`. It stops asking a source for documents once one has been
 read, and for an unreadable source with `http://` links it asks up to three
-again over `https://`. Its first run, on 2026-12-31 over 140 sources, found
-two unreadable: PAGASA (a broken certificate chain) and South Africa (#539).
-Run it before a prerelease, since an unreadable source is an entry that shows
+once more each way. Its first run, on 2026-12-31 over 140 sources, found two
+unreadable: PAGASA (a broken certificate chain) and South Africa, whose
+`http://` links the provider has since read over `https://` (#539). Run it
+before a prerelease, since an unreadable source is an entry that shows
 unavailable. A row is one reading: indexes time out and recover within
 minutes, so look twice before acting on one. `tests/test_wmo_source_sweep.py`
 holds the six rows, the early stop and the https retry against made-up feeds.
