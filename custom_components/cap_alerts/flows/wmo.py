@@ -113,7 +113,7 @@ def _wmo_language_selector() -> SelectSelector:
     )
 
 
-def options_schema(entry: ConfigEntry) -> OptionsSchema:
+def options_schema(hass: HomeAssistant, entry: ConfigEntry) -> OptionsSchema:
     """WMO-specific option fields: ``<info>`` language, then the feed source.
 
     The feed source is offered on every WMO entry rather than only where the

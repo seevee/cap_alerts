@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
+from homeassistant.core import HomeAssistant
 
 from ..const import (
     CONF_FEED_SOURCE,
@@ -36,7 +37,7 @@ def _validate_province(value: str) -> tuple[str, str | None]:
     return cleaned, None
 
 
-def options_schema(entry: ConfigEntry) -> OptionsSchema:
+def options_schema(hass: HomeAssistant, entry: ConfigEntry) -> OptionsSchema:
     """ECCC-specific option fields: content language, streaming, feed host."""
     return {
         vol.Optional(

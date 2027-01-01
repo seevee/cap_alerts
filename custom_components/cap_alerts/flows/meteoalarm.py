@@ -207,7 +207,7 @@ def _region_label_map(
     return {code: fetched.get(code) or stored.get(code) or code for code in selected}
 
 
-def options_schema(entry: ConfigEntry) -> OptionsSchema:
+def options_schema(hass: HomeAssistant, entry: ConfigEntry) -> OptionsSchema:
     """MeteoAlarm-specific option fields: alert-content language."""
     return {
         vol.Optional(

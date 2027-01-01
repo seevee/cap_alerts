@@ -237,6 +237,10 @@ async def test_reconfigure_nws_switches_zone_to_gps(hass, enable_custom_integrat
     assert _default(result, CONF_GPS_LOC) == _HOME
 
     result = await _submit(hass, result, {CONF_GPS_LOC: "39.96,-82.99"})
+    assert result["step_id"] == "reconfigure_nws_lookup"
+    result = await _submit(
+        hass, result, {"next_step_id": "reconfigure_nws_lookup_point"}
+    )
     assert result["type"] == "abort"
     assert entry.data == {CONF_PROVIDER: "nws", CONF_GPS_LOC: "39.96,-82.99"}
 
@@ -265,6 +269,10 @@ async def test_reconfigure_nws_tracker_carries_the_current_entity(
     assert _default(result, CONF_TRACKER_ENTITY) == _TRACKER
 
     result = await _submit(hass, result, {CONF_TRACKER_ENTITY: _NEW_TRACKER})
+    assert result["step_id"] == "reconfigure_nws_lookup"
+    result = await _submit(
+        hass, result, {"next_step_id": "reconfigure_nws_lookup_point"}
+    )
     assert result["type"] == "abort"
     assert entry.data == {CONF_PROVIDER: "nws", CONF_TRACKER_ENTITY: _NEW_TRACKER}
     assert entry.title == "CAP Alerts NWS (tablet)"

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -54,7 +55,7 @@ def _gdacs_event_type_selector() -> SelectSelector:
     )
 
 
-def options_schema(entry: ConfigEntry) -> OptionsSchema:
+def options_schema(hass: HomeAssistant, entry: ConfigEntry) -> OptionsSchema:
     """GDACS-specific option fields: hazard types and the alert-level floor.
 
     Both fields are applied to the RSS indexes *before* any geometry is

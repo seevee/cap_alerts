@@ -43,9 +43,11 @@ from .providers import get_provider
 from .schema import vol
 
 # Providers that add fields to the options form, in the order the setup menu
-# offers them. A provider absent here (NWS) has nothing beyond the shared
-# polling fields.
-_OPTIONS_SCHEMAS: dict[str, Callable[[ConfigEntry], OptionsSchema]] = {
+# offers them. A provider absent here (TWC) has nothing beyond the shared
+# polling fields. Each is given the instance as well as the entry, since a
+# field can depend on it: a distance is shown in the instance's unit.
+_OPTIONS_SCHEMAS: dict[str, Callable[[HomeAssistant, ConfigEntry], OptionsSchema]] = {
+    "nws": nws.options_schema,
     "eccc": eccc.options_schema,
     "meteoalarm": meteoalarm.options_schema,
     "wmo": wmo.options_schema,
@@ -67,7 +69,19 @@ _OPTIONS_VALIDATORS: dict[
     str,
     Callable[[HomeAssistant, ConfigEntry, Mapping[str, Any]], Awaitable[str | None]],
 ] = {
+    "nws": nws.async_validate_options,
     "wmo": wmo.async_validate_options,
+}
+
+# Providers that rework a validated submission before it is saved: a field
+# the form shows one way and the entry stores another. Each changes the
+# options in place and returns ``None``, or the id of a step to show first.
+# That step is the provider's own, on its options mixin, and it saves what
+# was held (``PendingOptionsFlow``).
+_OPTIONS_PREPARERS: dict[
+    str, Callable[[HomeAssistant, ConfigEntry, dict[str, Any]], str | None]
+] = {
+    "nws": nws.prepare_options,
 }
 
 
@@ -136,8 +150,13 @@ class CAPAlertsFlowHandler(
         )
 
 
-class CAPAlertsOptionsFlowHandler(OptionsFlow):
-    """Handle options flow for CAP Alerts."""
+class CAPAlertsOptionsFlowHandler(nws.NWSOptionsFlowMixin, OptionsFlow):
+    """Handle options flow for CAP Alerts.
+
+    The shared ``init`` step renders every provider's fields. A provider with
+    a further step of its own brings it as a mixin, as the setup flow's
+    providers do.
+    """
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -172,6 +191,16 @@ class CAPAlertsOptionsFlowHandler(OptionsFlow):
                     not event_types or set(event_types) == set(GDACS_EVENT_TYPES)
                 ):
                     data.pop(CONF_GDACS_EVENT_TYPES)
+                preparer = _OPTIONS_PREPARERS.get(provider or "")
+                if preparer is not None and (
+                    step := preparer(self.hass, self.config_entry, data)
+                ):
+                    self._pending_options = data
+                    self._pending_input = user_input
+                    result: ConfigFlowResult = await getattr(
+                        self, f"async_step_{step}"
+                    )()
+                    return result
                 return self.async_create_entry(title="", data=data)
 
         schema: OptionsSchema = {
@@ -189,7 +218,7 @@ class CAPAlertsOptionsFlowHandler(OptionsFlow):
 
         provider_schema = _OPTIONS_SCHEMAS.get(provider or "")
         if provider_schema is not None:
-            schema.update(provider_schema(self.config_entry))
+            schema.update(provider_schema(self.hass, self.config_entry))
 
         # Marine-alert exclusion is only meaningful for providers that classify
         # marine zones (NWS UGC prefixes, ECCC CLC "00…"). Asked of the
@@ -234,8 +263,16 @@ class CAPAlertsOptionsFlowHandler(OptionsFlow):
             )
             schema[vol.Optional(CONF_GEOCODE_PREFIXES, default=prefix_default)] = str
 
+        data_schema = vol.Schema(schema)
+        # Back from a provider's further step: the form shows what was
+        # submitted, every field of it, so one answer can be changed without
+        # the rest being entered again.
+        if user_input is None and self._pending_input is not None:
+            entered, self._pending_input = self._pending_input, None
+            self._pending_options = None
+            data_schema = self.add_suggested_values_to_schema(data_schema, entered)
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(schema),
+            data_schema=data_schema,
             errors=errors,
         )
