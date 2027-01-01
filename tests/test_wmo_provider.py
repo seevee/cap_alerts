@@ -410,8 +410,10 @@ async def test_cap_fetch_failure_graceful():
 # No listed document could be read (#530)
 
 
-async def _fetch_mx(session: StubSession, cache: Any = None) -> list[Any]:
-    return await WMOProvider().async_fetch(
+async def _fetch_mx(
+    session: StubSession, cache: Any = None, provider: Any = None
+) -> list[Any]:
+    return await (provider or WMOProvider()).async_fetch(
         session,
         {CONF_SOURCE_ID: "mx-smn-es"},
         {},
@@ -493,6 +495,179 @@ async def test_cached_bodies_carry_a_poll_whose_fetches_would_fail():
     assert first
     assert [a.id for a in second] == [a.id for a in first]
     assert bad.requested.count(_CAP_URL_1) == 0
+
+
+# --- An http:// link that fails is asked again over https:// (#539) --------
+#
+# South Africa, 2026-12-31: all 653 listed links were http and answered 521,
+# and the same paths over https were served.
+
+_HTTP_1 = _CAP_URL_1.replace("https://", "http://")
+_HTTP_2 = _CAP_URL_2.replace("https://", "http://")
+_DOWN = (521, "")
+
+
+def _http_listing(**documents: Any) -> dict[str, Any]:
+    """The fixture index with its links as http, and what each address answers.
+
+    ``http_1``, ``https_1``, ``http_2`` and ``https_2`` name the four
+    addresses. One left out answers 404.
+    """
+    names = {
+        "http_1": _HTTP_1,
+        "https_1": _CAP_URL_1,
+        "http_2": _HTTP_2,
+        "https_2": _CAP_URL_2,
+    }
+    listing = _fixture("wmo_rss.xml").replace(
+        "https://swic.example", "http://swic.example"
+    )
+    assert _HTTP_1 in listing and _HTTP_2 in listing
+    return {
+        _RSS_URL: listing,
+        **{names[name]: answer for name, answer in documents.items()},
+    }
+
+
+def _documents_asked(session: StubSession) -> list[str]:
+    return [url for url in session.requested if "swic.example" in url]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_http_link_is_read_over_https():
+    """The alert is the one the https listing gives, and its ``url`` is the
+    address that answered, not the link that does not."""
+    listed_https = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: _fixture("wmo_cap_1.xml"),
+            _CAP_URL_2: _fixture("wmo_cap_2.xml"),
+        }
+    )
+    expected = await _fetch_mx(listed_https)
+    session = StubSession(
+        _http_listing(
+            http_1=_DOWN,
+            http_2=_connection_refused,
+            https_1=_fixture("wmo_cap_1.xml"),
+            https_2=_fixture("wmo_cap_2.xml"),
+        )
+    )
+
+    alerts = await _fetch_mx(session)
+
+    assert expected
+    assert [a.identifier for a in alerts] == [a.identifier for a in expected]
+    assert [a.url for a in alerts] == [a.url for a in expected]
+    assert all(a.url.startswith("https://") for a in alerts)
+
+
+@pytest.mark.asyncio
+async def test_an_http_link_the_host_says_is_gone_is_not_asked_again():
+    """A 404 is an answer. The https twins are there and are never asked."""
+    session = StubSession(
+        _http_listing(
+            https_1=_fixture("wmo_cap_1.xml"), https_2=_fixture("wmo_cap_2.xml")
+        )
+    )
+
+    assert await _fetch_mx(session) == []
+    assert sorted(_documents_asked(session)) == [_HTTP_1, _HTTP_2]
+
+
+@pytest.mark.asyncio
+async def test_an_http_link_that_fails_both_ways_still_fails_the_poll():
+    """Counted once per document, not once per request."""
+    session = StubSession(
+        _http_listing(
+            http_1=_DOWN, http_2=_DOWN, https_1=(503, ""), https_2=_connection_refused
+        )
+    )
+
+    with pytest.raises(ProviderError, match="2 of 2 fetches failed"):
+        await _fetch_mx(session)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_http_link_gone_over_https_is_gone():
+    """South Africa's index lists documents the host has deleted: 521 over
+    http, 404 over https. The second answer is the host's, so the document
+    is gone and the poll is an empty one."""
+    session = StubSession(_http_listing(http_1=_DOWN, http_2=_DOWN))
+
+    assert await _fetch_mx(session) == []
+    assert len(_documents_asked(session)) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_host_read_over_https_is_asked_that_way_first():
+    """Otherwise every poll would repeat one failing request per document,
+    653 of them for South Africa."""
+    provider = WMOProvider()
+    answers = _http_listing(
+        http_1=_DOWN,
+        http_2=_DOWN,
+        https_1=_fixture("wmo_cap_1.xml"),
+        https_2=_fixture("wmo_cap_2.xml"),
+    )
+    first = await _fetch_mx(StubSession(answers), provider=provider)
+
+    # A new cache, so the second poll has to ask for both again.
+    session = StubSession(answers)
+    second = await _fetch_mx(session, provider=provider)
+
+    assert first and [a.id for a in second] == [a.id for a in first]
+    assert sorted(_documents_asked(session)) == [_CAP_URL_1, _CAP_URL_2]
+
+
+@pytest.mark.asyncio
+async def test_a_host_asked_over_https_first_falls_back_to_the_listed_link():
+    provider = WMOProvider()
+    await _fetch_mx(
+        StubSession(
+            _http_listing(
+                http_1=_DOWN,
+                http_2=_DOWN,
+                https_1=_fixture("wmo_cap_1.xml"),
+                https_2=_fixture("wmo_cap_2.xml"),
+            )
+        ),
+        provider=provider,
+    )
+    session = StubSession(
+        _http_listing(
+            http_1=_fixture("wmo_cap_1.xml"),
+            https_1=(503, ""),
+            https_2=_fixture("wmo_cap_2.xml"),
+        )
+    )
+
+    alerts = await _fetch_mx(session, provider=provider)
+
+    by_identifier = {a.identifier: a.url for a in alerts}
+    assert by_identifier[_ID_1] == _HTTP_1
+    assert [url for url in session.requested if url.endswith("001.xml")] == [
+        _CAP_URL_1,
+        _HTTP_1,
+    ]
+    assert _HTTP_2 not in session.requested
+
+
+@pytest.mark.asyncio
+async def test_an_https_link_is_never_asked_over_http():
+    session = StubSession(
+        {
+            _RSS_URL: _fixture("wmo_rss.xml"),
+            _CAP_URL_1: (503, ""),
+            _CAP_URL_2: (503, ""),
+            _HTTP_1: _fixture("wmo_cap_1.xml"),
+            _HTTP_2: _fixture("wmo_cap_2.xml"),
+        }
+    )
+
+    with pytest.raises(ProviderError, match="2 of 2 fetches failed"):
+        await _fetch_mx(session)
+    assert sorted(_documents_asked(session)) == [_CAP_URL_1, _CAP_URL_2]
 
 
 @pytest.mark.asyncio

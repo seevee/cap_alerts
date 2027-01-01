@@ -55,12 +55,19 @@ def _docs(host: str, count: int, scheme: str = "https") -> list[str]:
 
 
 def _responses() -> dict[str, Any]:
-    """One source per row, and South Africa's shape beside the plain failure."""
-    good, gone, down, plain = (
+    """One source per row, and three whose links are http and answer 521.
+
+    ``ee-plain`` is South Africa's shape (#539): the same paths over https
+    are served, the first of them gone. ``gg-dead`` fails over https as well,
+    and ``hh-moved`` answers 404 there.
+    """
+    good, gone, down, plain, dead, moved = (
         _docs("good.example", 8),
         _docs("gone.example", 2),
         _docs("down.example", 2),
         _docs("plain.example", 4, "http"),
+        _docs("dead.example", 4, "http"),
+        _docs("moved.example", 2, "http"),
     )
     return {
         _feed("aa-ok"): _rss(good),
@@ -71,12 +78,26 @@ def _responses() -> dict[str, Any]:
         **dict.fromkeys(down, (503, "")),
         _feed("ee-plain"): _rss(plain),
         **dict.fromkeys(plain, (521, "")),
-        "https://plain.example/0.xml": _CAP,
+        "https://plain.example/1.xml": _CAP,
+        _feed("gg-dead"): _rss(dead),
+        **dict.fromkeys(dead, (521, "")),
+        **dict.fromkeys(_docs("dead.example", 4), (503, "")),
+        _feed("hh-moved"): _rss(moved),
+        **dict.fromkeys(moved, (521, "")),
         # ff-nofeed: its feed is absent, which the stub answers with 404.
     }
 
 
-_SOURCES = ["aa-ok", "bb-empty", "cc-gone", "dd-down", "ee-plain", "ff-nofeed"]
+_SOURCES = [
+    "aa-ok",
+    "bb-empty",
+    "cc-gone",
+    "dd-down",
+    "ee-plain",
+    "ff-nofeed",
+    "gg-dead",
+    "hh-moved",
+]
 
 
 async def _sweep(sweep_mod: Any, session: Any, sources: list[str], **kw: Any) -> dict:
@@ -93,8 +114,10 @@ async def test_each_source_lands_in_its_row(sweep_mod):
         "bb-empty": "empty",
         "cc-gone": "gone",
         "dd-down": "unreadable",
-        "ee-plain": "unreadable",
+        "ee-plain": "ok",
         "ff-nofeed": "index-failed",
+        "gg-dead": "unreadable",
+        "hh-moved": "gone",
     }
     assert (rows["cc-gone"].listed, rows["cc-gone"].gone, rows["cc-gone"].failed) == (
         2,
@@ -104,6 +127,19 @@ async def test_each_source_lands_in_its_row(sweep_mod):
     assert (rows["dd-down"].listed, rows["dd-down"].failed) == (2, 2)
     assert "HTTP 503" in rows["dd-down"].reason
     assert "HTTP 404" in rows["ff-nofeed"].reason
+
+
+@pytest.mark.asyncio
+async def test_a_document_asked_both_ways_is_listed_once(sweep_mod):
+    """The provider asks a failed http link again over https (#539). The row
+    counts documents, so the second ask adds none and its outcome stands."""
+    rows = await _sweep(
+        sweep_mod, StubSession(_responses()), ["ee-plain", "gg-dead", "hh-moved"]
+    )
+    assert rows["ee-plain"].listed == 4
+    dead, moved = rows["gg-dead"], rows["hh-moved"]
+    assert (dead.listed, dead.failed, dead.gone) == (4, 4, 0)
+    assert (moved.listed, moved.failed, moved.gone) == (2, 0, 2)
 
 
 @pytest.mark.asyncio
@@ -118,17 +154,12 @@ async def test_one_body_read_spares_the_rest_of_the_list(sweep_mod):
 
 
 @pytest.mark.asyncio
-async def test_unreadable_http_links_are_asked_again_over_https(sweep_mod):
-    """South Africa's shape (#539): the links are http and fail, and the same
-    paths over https answer. Three are asked, however many are listed."""
+async def test_unreadable_http_links_show_what_each_scheme_answers(sweep_mod):
+    """Three are asked both ways, however many are listed."""
     session = StubSession(_responses())
-    rows = await _sweep(sweep_mod, session, ["dd-down", "ee-plain"])
-    assert rows["ee-plain"].http_links == 4
-    assert rows["ee-plain"].https_retry == [
-        ("521", "200"),
-        ("521", "404"),
-        ("521", "404"),
-    ]
+    rows = await _sweep(sweep_mod, session, ["dd-down", "gg-dead"])
+    assert rows["gg-dead"].http_links == 4
+    assert rows["gg-dead"].https_retry == [("521", "503")] * 3
     assert rows["dd-down"].http_links == 0
     assert rows["dd-down"].https_retry == []
 
@@ -164,9 +195,9 @@ class _HangingSession(StubSession):
 
 @pytest.mark.asyncio
 async def test_a_feed_that_never_answers_is_a_timeout_not_a_hang(sweep_mod):
-    session = _HangingSession(_responses(), _feed("gg-slow"))
-    rows = await _sweep(sweep_mod, session, ["gg-slow", "aa-ok"], timeout=0.05)
-    assert rows["gg-slow"].verdict == "index-timeout"
+    session = _HangingSession(_responses(), _feed("zz-slow"))
+    rows = await _sweep(sweep_mod, session, ["zz-slow", "aa-ok"], timeout=0.05)
+    assert rows["zz-slow"].verdict == "index-timeout"
     assert rows["aa-ok"].verdict == "ok"
 
 
@@ -175,13 +206,14 @@ async def test_the_report_counts_every_row_and_lists_the_ones_to_read(sweep_mod)
     rows = await sweep_mod.sweep(StubSession(_responses()), _SOURCES, _REGISTRY)
     text = sweep_mod.report(rows)
     first, *rest = text.splitlines()
-    assert first == ("sources 6: empty 1, gone 1, index-failed 1, ok 1, unreadable 2")
+    assert first == ("sources 8: empty 1, gone 2, index-failed 1, ok 2, unreadable 2")
     assert [line.split()[1] for line in rest] == [
         "dd-down",
-        "ee-plain",
+        "gg-dead",
         "cc-gone",
+        "hh-moved",
         "ff-nofeed",
     ]
-    plain = next(line for line in rest if "ee-plain" in line)
-    assert "http links 4" in plain
-    assert "over https: 521 -> 200, 521 -> 404, 521 -> 404" in plain
+    dead = next(line for line in rest if "gg-dead" in line)
+    assert "http links 4" in dead
+    assert "over https: 521 -> 503, 521 -> 503, 521 -> 503" in dead
