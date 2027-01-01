@@ -1680,8 +1680,9 @@ so it can say where they are whatever else is redacted. The title the flow
 gives an entry located by coordinates no longer holds them
 (`_compute_device_title` reads `CAP Alerts ECCC (location)`, and setup renames
 an entry still titled the old way), because Home Assistant prints the title in
-its own log when setup is retried. `coordinator.data` is `dict[str, CAPAlert]` with full description,
-instruction and geometry, which is what the payload deliberately omits.
+its own log when setup is retried. `coordinator.data` is `dict[str, CAPAlert]`
+with full description, instruction and geometry, which is what the payload
+deliberately omits.
 
 **Everything is sized for a paste.** Alert rows are sparse on the same rule as
 `CAPAlert.to_attributes()` (empty, `None` and `False` dropped), capped at
