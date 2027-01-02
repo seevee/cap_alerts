@@ -114,6 +114,26 @@ def test_meteoalarm_awareness_type_classifies(alert_factory, awareness_type, exp
     assert icon_for(alert) == expected
 
 
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        ("Advisory", FALLBACK_ICON),
+        ("Frost advisory", "mdi:snowflake-thermometer"),
+    ],
+)
+def test_meteoalarm_advisory_code_leaves_the_icon_to_the_event(
+    alert_factory, event, expected
+):
+    """``22; Advisory`` (Met Éireann, 2027-01-01) names no hazard: the text decides."""
+    alert = alert_factory(
+        event=event,
+        language="en-GB",
+        provider="meteoalarm",
+        parameters={"awareness_type": "22; Advisory"},
+    )
+    assert icon_for(alert) == expected
+
+
 def test_finnish_alert_with_swedish_alternate(alert_factory):
     """Issue #97: FMI publishes fi/sv/en; before #154 the alternate was Swedish.
 
