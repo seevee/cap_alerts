@@ -692,6 +692,11 @@ def episode_stages(dialect: EpisodeDialect) -> tuple[PipelineStage, ...]:
 # where the gap at 11 comes from — the profile skips it. 14/15 arrived with the
 # profile's marine and drought hazards; the rest were cross-checked against a
 # live sweep of 33 member feeds.
+#
+# 22 is left out on purpose. Met Éireann sent ``22; Advisory`` on a general
+# weather advisory on 2027-01-01, the only code outside this table in 23,547
+# warnings from 38 feeds that day. It names no hazard, so the event text
+# decides, as it does for any code not listed here.
 _METEOALARM_AWARENESS_ICONS: dict[str, str] = {
     "1": "mdi:weather-windy",  # Wind
     "2": "mdi:snowflake",  # Snow or Ice
