@@ -137,6 +137,15 @@ between, so a country-wide entry doesn't download a megabyte a poll.
 stays `stale` until then. A few publish none, and theirs end when they leave
 the feed.
 
+**When no document can be read.** A poll reads the source's index, then one
+CAP document per link. When the index lists documents and none of them can be
+read, with at least one fetch failing, the poll fails and the entry shows
+unavailable. A count of 0 there would read as all-clear. The log names the
+source and how many fetches failed. A document the host answers 404 or 410
+for counts as withdrawn, not as a failure, and one document that fails among
+others that read only leaves that alert out. An `http://` link that fails is
+asked for once more over `https://`.
+
 ## GDACS
 
 The Global Disaster Alert and Coordination System: earthquakes, cyclones,
