@@ -1658,20 +1658,48 @@ position (a GPS or tracker key, whatever mode its scope reports, so MeteoAlarm's
 fully-mobile mode counts) lists its alerts without the fields that can name the
 place: the geocodes, since an alert at the position names its zone, county or
 municipality, and the sender and identifier, since a BBK MoWaS sender is the
-district's station code and the identifier repeats it. The alert keeps its id,
-event and timestamps. Each convention row counts its senders instead of naming
-them, and the geocode-prefix filter shows how many prefixes are set, not which.
+district's station code and the identifier repeats it. Each convention row counts
+its senders instead of naming them, and the geocode-prefix filter shows how many
+prefixes are set, not which.
 An NWS entry in local mode (#316) asks by a list of zones around an offset
 position. The list is the position to within that offset, so the endpoint is
 rendered as `…/alerts/active?zone=**REDACTED**`, a zone code in the last failure
-message is replaced, and what the mode did is reported in counts: how many lists
-were asked, and how many alerts are at the position, nearby or not placed.
+message is replaced, and what the mode did is reported as how many lists were
+asked, and whether any alert was in the area asked about, at the position,
+nearby or not placed.
 The distances are not in it: an alert's area is public, so the distances to a
-few of them are the position.
+few of them are the position. Neither is the number of alerts in the area asked
+about, which can be compared with the public alerts to find that area.
 Credential keys
 go through the same list even though no shipped provider authenticates today.
 Alert body text and geometry are omitted outright — they are large, and
 geometry is already externalized (§2.4) for that reason.
+
+**An alert at a position is not named either.** Alerts are public and each one
+states its area, so a reader who can tell which alert an entry holds has the
+place back. For an entry that holds a position:
+
+- A row has no `id` and no `entity_id`. The id is a hash of what the feed
+  publishes, and the entity id ends in a hash of that id and the entry id, which
+  Home Assistant puts in the name of the downloaded file. `has_entity` says
+  whether there is an entity.
+- `sent`, `onset`, `expires` and `ends` read `past`, `ahead` or `unreadable`.
+- `last_change` and `last_saved` give the date (UTC), since the alerts of the
+  entry changed when one of them was sent or ended.
+- `stored_bytes` is rounded up to the next hundredth of the budget, since the
+  size of one polygon to the byte can be looked up.
+
+A row keeps its event, severity and phase. Measured on the 627 alerts NWS had
+active on 2026-12-31: event and `sent` together left one forecast office for 99%
+of them, and the event alone for 16%. For random places in the contiguous US that
+had an alert, with no radius set, the ground a download from an entry in local
+mode could have come from had a median of 9,800 km² with the exact values and
+31,000 km² without them. That counts the time zone, which Home Assistant adds to
+every download. So what is left gives a region in most cases and less than one in
+some: a rare event says more, and so do several alerts at once, which a radius
+makes likelier.
+
+An entry configured by zone, region or country keeps every field.
 
 **Curated, not `as_dict()`.** The common core pattern is
 `{"entry": entry.as_dict(), "data": coordinator.data}`, and both halves are
@@ -1688,7 +1716,8 @@ deliberately omits.
 `CAPAlert.to_attributes()` (empty, `None` and `False` dropped), capped at
 `MAX_ALERT_ROWS` = 25 with the overflow counted in `truncated`, and the totals
 above them stay exact whatever the cap drops. Each row names its `entity_id`
-from the registry, since a reporter quotes the entity, not the alert id. The
+from the registry, since a reporter quotes the entity, not the alert id (an
+entry that holds a position says only whether there is one, as above). The
 resolved pair reports only the keys resolution *changed*: for a static location
 with a pinned language it changed nothing, and repeating the stored config there
 would bury the entries where it did. Measured on an ECCC entry: 1.5 KB idle,
